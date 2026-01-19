@@ -68,7 +68,7 @@
 .lists-sections {
     display: flex;
     flex-direction: column;
-    gap: 50px;
+    gap: 0;
 }
 
 .lists-section {
@@ -77,6 +77,12 @@
     border-radius: 16px;
     padding: 30px;
     border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.section-divider {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.2);
+    margin: 40px 0;
 }
 
 .section-header {

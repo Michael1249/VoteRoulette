@@ -22,12 +22,11 @@
     </AuthorizeView>
     
     <div class="lists-sections">
-        <AuthorizeView>
-            <Authorized>
-                <section class="lists-section">
+        <section class="lists-section">
+            <AuthorizeView>
+                <Authorized>
                     <div class="section-header">
                         <h2>⭐ My Lists</h2>
-                        <a href="/lists/create" class="btn-create">+ Create List</a>
                     </div>
                     <div class="lists-grid">
                         <div class="empty-state">
@@ -35,11 +34,11 @@
                             <a href="/lists/create" class="btn-empty">Create Your First List</a>
                         </div>
                     </div>
-                </section>
-            </Authorized>
-        </AuthorizeView>
-        
-        <section class="lists-section">
+                    
+                    <div class="section-divider"></div>
+                </Authorized>
+            </AuthorizeView>
+            
             <div class="section-header">
                 <h2>🌟 All Lists</h2>
             </div>
