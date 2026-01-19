@@ -97,4 +97,64 @@ public class ModelValidationTests
         // Assert
         movie.AddedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(1));
     }
+
+    [Fact]
+    public void VetoHistory_Should_Store_Veto_Details()
+    {
+        // Arrange & Act
+        var vetoHistory = new VetoHistory
+        {
+            RoomId = Guid.NewGuid(),
+            ParticipantId = Guid.NewGuid(),
+            MovieId = Guid.NewGuid(),
+            RoomStateAtVeto = "countdown"
+        };
+
+        // Assert
+        vetoHistory.VetoedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(1));
+        vetoHistory.RoomId.Should().NotBeEmpty();
+        vetoHistory.ParticipantId.Should().NotBeEmpty();
+        vetoHistory.MovieId.Should().NotBeEmpty();
+        vetoHistory.RoomStateAtVeto.Should().Be("countdown");
+    }
+
+    [Fact]
+    public void SessionHistory_Should_Initialize_With_Correct_Defaults()
+    {
+        // Arrange & Act
+        var session = new SessionHistory
+        {
+            RoomId = Guid.NewGuid(),
+            WinnerMovieId = Guid.NewGuid(),
+            ParticipantCount = 5,
+            VetosUsed = 3,
+            SpinCount = 2
+        };
+
+        // Assert
+        session.ConcludedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(1));
+        session.RoomId.Should().NotBeEmpty();
+        session.WinnerMovieId.Should().NotBeEmpty();
+        session.ParticipantCount.Should().Be(5);
+        session.VetosUsed.Should().Be(3);
+        session.SpinCount.Should().Be(2);
+    }
+
+    [Fact]
+    public void ListAdmin_Should_Link_User_And_List()
+    {
+        // Arrange & Act
+        var admin = new ListAdmin
+        {
+            UserId = "user123",
+            ListId = Guid.NewGuid(),
+            GrantedBy = "owner456"
+        };
+
+        // Assert
+        admin.GrantedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(1));
+        admin.UserId.Should().Be("user123");
+        admin.GrantedBy.Should().Be("owner456");
+        admin.ListId.Should().NotBeEmpty();
+    }
 }

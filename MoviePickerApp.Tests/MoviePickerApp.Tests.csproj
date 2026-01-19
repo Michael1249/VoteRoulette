@@ -28,4 +28,11 @@
     <ProjectReference Include="..\MoviePickerApp.csproj" />
   </ItemGroup>
 
+  <!-- Configure coverage to exclude generated code and focus on business logic -->
+  <PropertyGroup>
+    <CoverletOutputFormat>cobertura</CoverletOutputFormat>
+    <Exclude>[*]MoviePickerApp.Migrations.*,[*]MoviePickerApp.Program,[*]MoviePickerApp.Components.*,[*]*Designer,[*]*.g.cs</Exclude>
+    <ExcludeByFile>**/Migrations/**,**/Components/**/*.razor.cs,**/Program.cs</ExcludeByFile>
+  </PropertyGroup>
+
 </Project>

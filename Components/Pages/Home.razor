@@ -1,58 +1,58 @@
 ﻿@page "/"
-@using Microsoft.AspNetCore.Components.Authorization
 
-<PageTitle>MoviePicker - Home</PageTitle>
+<PageTitle>SpinVote</PageTitle>
 
-<div class="text-center">
-    <h1 class="display-4">🎬 MoviePicker</h1>
-    <p class="lead">Group Movie Selection Made Easy</p>
-    <hr class="my-4" />
+<div class="home-container">
+    <div class="logo-section">
+        <h1 class="app-logo">🎬 SpinVote</h1>
+        <p class="app-tagline">Group Movie Selection Made Easy</p>
+    </div>
     
-    <AuthorizeView>
-        <Authorized>
-            <div class="alert alert-success">
-                <h4>Welcome back, @context.User.Identity?.Name! 👋</h4>
-                <p>You're logged in and ready to create movie lists.</p>
-                <a href="/lists" class="btn btn-primary">Go to My Lists</a>
-            </div>
-        </Authorized>
-        <NotAuthorized>
-            <div class="alert alert-info">
-                <h4>Get Started</h4>
-                <p>Create an account to manage movie lists and start voting sessions.</p>
-                <div class="d-flex gap-2 justify-content-center">
-                    <a href="/Account/Register" class="btn btn-primary">Register</a>
-                    <a href="/Account/Login" class="btn btn-outline-primary">Login</a>
-                </div>
-            </div>
-        </NotAuthorized>
-    </AuthorizeView>
+    <div class="action-card primary-card">
+        <h2>Enter Room Code</h2>
+        <div class="room-code-input">
+            <input type="text" 
+                   maxlength="4" 
+                   placeholder="ABCD" 
+                   class="room-code-field"
+                   @bind="roomCode"
+                   @oninput="OnRoomCodeInput" />
+        </div>
+        <button class="btn-primary-action" @onclick="JoinRoom" disabled="@(!IsRoomCodeValid)">
+            Join Room
+        </button>
+    </div>
     
-    <div class="row mt-5">
-        <div class="col-md-4">
-            <div class="card mb-4 shadow-sm">
-                <div class="card-body">
-                    <h5 class="card-title">📋 Movie Lists</h5>
-                    <p class="card-text">Create and manage shared movie lists with your friends.</p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="card mb-4 shadow-sm">
-                <div class="card-body">
-                    <h5 class="card-title">🎯 Voting Sessions</h5>
-                    <p class="card-text">Host real-time voting sessions with wheel-of-fortune mechanics.</p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="card mb-4 shadow-sm">
-                <div class="card-body">
-                    <h5 class="card-title">🎥 Movie Info</h5>
-                    <p class="card-text">Browse integrated movie previews and information.</p>
-                </div>
-            </div>
-        </div>
+    <div class="secondary-actions">
+        <a href="/room/create" class="action-card secondary-card">
+            <span class="card-icon">✨</span>
+            <span class="card-label">Create Room</span>
+        </a>
+        
+        <a href="/movies/browse" class="action-card secondary-card">
+            <span class="card-icon">🎥</span>
+            <span class="card-label">Browse Movies</span>
+        </a>
     </div>
 </div>
 
+@code {
+    private string roomCode = "";
+    private bool IsRoomCodeValid => roomCode.Length == 4;
+    
+    private void OnRoomCodeInput(ChangeEventArgs e)
+    {
+        var input = e.Value?.ToString()?.ToUpper() ?? "";
+        // Only allow letters and numbers
+        roomCode = new string(input.Where(c => char.IsLetterOrDigit(c)).Take(4).ToArray());
+    }
+    
+    private void JoinRoom()
+    {
+        if (IsRoomCodeValid)
+        {
+            // TODO: Navigate to voting room
+            // NavigationManager.NavigateTo($"/room/{roomCode}");
+        }
+    }
+}

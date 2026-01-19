@@ -1,0 +1,53 @@
+@page "/movies/browse"
+@using Microsoft.AspNetCore.Components.Authorization
+
+<PageTitle>Browse Movies - SpinVote</PageTitle>
+
+<div class="browse-container">
+    <div class="browse-header">
+        <h1>🎥 Browse Movies</h1>
+        <p>Explore movie lists and collections</p>
+    </div>
+    
+    <AuthorizeView>
+        <NotAuthorized>
+            <div class="auth-prompt">
+                <p>Want to create and manage your own movie lists?</p>
+                <div class="auth-buttons">
+                    <a href="/Account/Login" class="btn-auth">Login</a>
+                    <a href="/Account/Register" class="btn-auth">Register</a>
+                </div>
+            </div>
+        </NotAuthorized>
+    </AuthorizeView>
+    
+    <div class="lists-sections">
+        <AuthorizeView>
+            <Authorized>
+                <section class="lists-section">
+                    <div class="section-header">
+                        <h2>⭐ My Lists</h2>
+                        <a href="/lists/create" class="btn-create">+ Create List</a>
+                    </div>
+                    <div class="lists-grid">
+                        <div class="empty-state">
+                            <p>You haven't created any lists yet.</p>
+                            <a href="/lists/create" class="btn-empty">Create Your First List</a>
+                        </div>
+                    </div>
+                </section>
+            </Authorized>
+        </AuthorizeView>
+        
+        <section class="lists-section">
+            <div class="section-header">
+                <h2>🌟 All Lists</h2>
+            </div>
+            <div class="lists-grid">
+                <div class="empty-state">
+                    <p>No public movie lists available yet.</p>
+                </div>
+            </div>
+        </section>
+    </div>
+</div>
