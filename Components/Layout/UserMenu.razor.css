@@ -1,0 +1,141 @@
+.expandable-menu {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    z-index: 1000;
+    background: rgba(255, 255, 255, 0.15);
+    backdrop-filter: blur(10px);
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    border-radius: 16px;
+    cursor: pointer;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+    transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+                background 0.2s ease,
+                transform 0.2s ease,
+                box-shadow 0.2s ease;
+    overflow: hidden;
+}
+
+.expandable-menu.collapsed {
+    width: 240px;
+    min-width: 240px;
+}
+
+.expandable-menu.collapsed .menu-title {
+    padding: 14px 12px;
+}
+
+.expandable-menu.collapsed:hover {
+    background: rgba(255, 255, 255, 0.25);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+
+.expandable-menu.expanded {
+    width: 240px;
+    cursor: default;
+}
+
+.menu-title {
+    padding: 14px 20px;
+    font-weight: 700;
+    font-size: 16px;
+    color: white;
+    text-align: center;
+    white-space: nowrap;
+    transition: padding 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.menu-separator {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.2);
+    margin: 0;
+    position: absolute;
+    width: 100%;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+                visibility 0s 0.3s;
+}
+
+.expandable-menu.expanded .menu-separator {
+    position: relative;
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+                visibility 0s 0s;
+}
+
+.menu-body {
+    max-height: 0;
+    opacity: 0;
+    overflow: hidden;
+    position: absolute;
+    width: 100%;
+    visibility: hidden;
+    transition: max-height 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+                opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+                visibility 0s 0.3s;
+    cursor: default;
+    padding: 0;
+}
+
+.expandable-menu.expanded .menu-body {
+    max-height: 300px;
+    opacity: 1;
+    position: relative;
+    visibility: visible;
+    padding: 8px 0;
+    transition: max-height 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+                opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+                visibility 0s 0s;
+}
+
+.menu-info {
+    padding: 12px 20px;
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.menu-info strong {
+    color: white;
+}
+
+.menu-divider {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.1);
+    margin: 8px 0;
+}
+
+.menu-button {
+    display: block;
+    width: 100%;
+    padding: 12px 20px;
+    background: none;
+    border: none;
+    color: white;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.2s ease;
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.menu-button:hover {
+    background: rgba(255, 255, 255, 0.1);
+    text-decoration: none;
+    color: white;
+}
+
+@media (max-width: 768px) {
+    .expandable-menu {
+        top: 15px;
+        right: 15px;
+    }
+    
+    .expandable-menu.expanded {
+        width: 220px;
+    }
+}

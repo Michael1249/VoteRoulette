@@ -6,64 +6,58 @@
 @inject SignInManager<ApplicationUser> SignInManager
 @inject NavigationManager NavigationManager
 
-<PageTitle>Register</PageTitle>
+<PageTitle>Register - SpinVote</PageTitle>
 
-<div class="container mt-5">
-    <div class="row justify-content-center">
-        <div class="col-md-6">
-            <div class="card">
-                <div class="card-body">
-                    <h3 class="card-title text-center mb-4">Create Account</h3>
+<div class="auth-container">
+    <div class="auth-card">
+        <h1 class="auth-title">Create SpinVote Account</h1>
 
-                    @if (!string.IsNullOrEmpty(errorMessage))
-                    {
-                        <div class="alert alert-danger">@errorMessage</div>
-                    }
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="error-message">@errorMessage</div>
+        }
 
-                    <EditForm Model="@registerModel" OnValidSubmit="@HandleRegister" FormName="register">
-                        <DataAnnotationsValidator />
-                        
-                        <div class="mb-3">
-                            <label class="form-label">Display Name</label>
-                            <InputText @bind-Value="registerModel.DisplayName" class="form-control" />
-                            <ValidationMessage For="@(() => registerModel.DisplayName)" />
-                        </div>
-
-                        <div class="mb-3">
-                            <label class="form-label">Email</label>
-                            <InputText @bind-Value="registerModel.Email" class="form-control" type="email" />
-                            <ValidationMessage For="@(() => registerModel.Email)" />
-                        </div>
-
-                        <div class="mb-3">
-                            <label class="form-label">Password</label>
-                            <InputText @bind-Value="registerModel.Password" class="form-control" type="password" />
-                            <ValidationMessage For="@(() => registerModel.Password)" />
-                        </div>
-
-                        <div class="mb-3">
-                            <label class="form-label">Confirm Password</label>
-                            <InputText @bind-Value="registerModel.ConfirmPassword" class="form-control" type="password" />
-                            <ValidationMessage For="@(() => registerModel.ConfirmPassword)" />
-                        </div>
-
-                        <button type="submit" class="btn btn-primary w-100" disabled="@isProcessing">
-                            @if (isProcessing)
-                            {
-                                <span>Registering...</span>
-                            }
-                            else
-                            {
-                                <span>Register</span>
-                            }
-                        </button>
-                    </EditForm>
-
-                    <div class="text-center mt-3">
-                        <a href="/Account/Login">Already have an account? Login</a>
-                    </div>
-                </div>
+        <EditForm Model="@registerModel" OnValidSubmit="@HandleRegister" FormName="register">
+            <DataAnnotationsValidator />
+            
+            <div class="form-group">
+                <label class="form-label">Display Name</label>
+                <InputText @bind-Value="registerModel.DisplayName" class="form-input" />
+                <ValidationMessage For="@(() => registerModel.DisplayName)" class="validation-message" />
             </div>
+
+            <div class="form-group">
+                <label class="form-label">Email</label>
+                <InputText @bind-Value="registerModel.Email" class="form-input" type="email" />
+                <ValidationMessage For="@(() => registerModel.Email)" class="validation-message" />
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">Password</label>
+                <InputText @bind-Value="registerModel.Password" class="form-input" type="password" />
+                <ValidationMessage For="@(() => registerModel.Password)" class="validation-message" />
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">Confirm Password</label>
+                <InputText @bind-Value="registerModel.ConfirmPassword" class="form-input" type="password" />
+                <ValidationMessage For="@(() => registerModel.ConfirmPassword)" class="validation-message" />
+            </div>
+
+            <button type="submit" class="submit-button" disabled="@isProcessing">
+                @if (isProcessing)
+                {
+                    <span>Registering...</span>
+                }
+                else
+                {
+                    <span>Register</span>
+                }
+            </button>
+        </EditForm>
+
+        <div class="auth-footer">
+            Already have an account? <a href="/Account/Login">Login</a>
         </div>
     </div>
 </div>

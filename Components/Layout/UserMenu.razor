@@ -1,0 +1,51 @@
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Forms
+
+<div class="expandable-menu @(isExpanded ? "expanded" : "collapsed")" @onclick="ToggleMenu">
+    <div class="menu-title">
+        <AuthorizeView>
+            <Authorized>
+                @GetDisplayName(context.User)
+            </Authorized>
+            <NotAuthorized>
+                Guest
+            </NotAuthorized>
+        </AuthorizeView>
+    </div>
+    
+    <div class="menu-separator"></div>
+    
+    <div class="menu-body" @onclick:stopPropagation="true">
+        <AuthorizeView>
+            <Authorized>
+                <div class="menu-info">
+                    Logged in as<br />
+                    <strong>@context.User.Identity?.Name</strong>
+                </div>
+                <div class="menu-divider"></div>
+                <a href="/Account/Logout" class="menu-button" data-enhance-nav="false">🚪 Logout</a>
+            </Authorized>
+            <NotAuthorized>
+                <a href="/Account/Login" class="menu-button">🔑 Login</a>
+                <a href="/Account/Register" class="menu-button">✨ Register</a>
+            </NotAuthorized>
+        </AuthorizeView>
+    </div>
+</div>
+
+@code {
+    private bool isExpanded = false;
+
+    private void ToggleMenu()
+    {
+        isExpanded = !isExpanded;
+    }
+    
+    private string GetDisplayName(ClaimsPrincipal user)
+    {
+        return user.FindFirst("DisplayName")?.Value 
+            ?? user.Identity?.Name 
+            ?? "Unknown";
+    }
+}

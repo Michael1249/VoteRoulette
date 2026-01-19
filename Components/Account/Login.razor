@@ -5,50 +5,42 @@
 @inject SignInManager<ApplicationUser> SignInManager
 @inject NavigationManager NavigationManager
 
-<PageTitle>Login</PageTitle>
+<PageTitle>Login - SpinVote</PageTitle>
 
-<div class="container mt-5">
-    <div class="row justify-content-center">
-        <div class="col-md-5">
-            <div class="card">
-                <div class="card-body">
-                    <h3 class="card-title text-center mb-4">Login</h3>
+<div class="auth-container">
+    <div class="auth-card">
+        <h1 class="auth-title">Login to SpinVote</h1>
 
-                    @if (!string.IsNullOrEmpty(errorMessage))
-                    {
-                        <div class="alert alert-danger">@errorMessage</div>
-                    }
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="error-message">@errorMessage</div>
+        }
 
-                    <EditForm Model="@loginModel" OnValidSubmit="@HandleLogin" FormName="login">
-                        <DataAnnotationsValidator />
-                        
-                        <div class="mb-3">
-                            <label class="form-label">Email</label>
-                            <InputText @bind-Value="loginModel.Email" class="form-control" type="email" />
-                            <ValidationMessage For="@(() => loginModel.Email)" />
-                        </div>
-
-                        <div class="mb-3">
-                            <label class="form-label">Password</label>
-                            <InputText @bind-Value="loginModel.Password" class="form-control" type="password" />
-                            <ValidationMessage For="@(() => loginModel.Password)" />
-                        </div>
-
-                        <div class="mb-3 form-check">
-                            <InputCheckbox @bind-Value="loginModel.RememberMe" class="form-check-input" id="rememberMe" />
-                            <label class="form-check-label" for="rememberMe">Remember me</label>
-                        </div>
-
-                        <div class="d-grid">
-                            <button type="submit" class="btn btn-primary">Login</button>
-                        </div>
-                    </EditForm>
-
-                    <div class="text-center mt-3">
-                        <p>Don't have an account? <a href="/Account/Register">Register</a></p>
-                    </div>
-                </div>
+        <EditForm Model="@loginModel" OnValidSubmit="@HandleLogin" FormName="login">
+            <DataAnnotationsValidator />
+            
+            <div class="form-group">
+                <label class="form-label">Email</label>
+                <InputText @bind-Value="loginModel.Email" class="form-input" type="email" />
+                <ValidationMessage For="@(() => loginModel.Email)" class="validation-message" />
             </div>
+
+            <div class="form-group">
+                <label class="form-label">Password</label>
+                <InputText @bind-Value="loginModel.Password" class="form-input" type="password" />
+                <ValidationMessage For="@(() => loginModel.Password)" class="validation-message" />
+            </div>
+
+            <div class="checkbox-group">
+                <InputCheckbox @bind-Value="loginModel.RememberMe" class="checkbox-input" id="rememberMe" />
+                <label class="checkbox-label" for="rememberMe">Remember me</label>
+            </div>
+
+            <button type="submit" class="submit-button">Login</button>
+        </EditForm>
+
+        <div class="auth-footer">
+            Don't have an account? <a href="/Account/Register">Register</a>
         </div>
     </div>
 </div>
