@@ -1,0 +1,21 @@
+@page "/Account/Logout"
+@using Microsoft.AspNetCore.Identity
+@using MoviePickerApp.Models
+@inject SignInManager<ApplicationUser> SignInManager
+@inject NavigationManager NavigationManager
+
+<PageTitle>Logout</PageTitle>
+
+<div class="container mt-5">
+    <div class="text-center">
+        <h3>Logging out...</h3>
+    </div>
+</div>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        await SignInManager.SignOutAsync();
+        NavigationManager.NavigateTo("/");
+    }
+}

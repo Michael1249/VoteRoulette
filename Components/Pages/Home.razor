@@ -1,4 +1,5 @@
 ﻿@page "/"
+@using Microsoft.AspNetCore.Components.Authorization
 
 <PageTitle>MoviePicker - Home</PageTitle>
 
@@ -6,6 +7,26 @@
     <h1 class="display-4">🎬 MoviePicker</h1>
     <p class="lead">Group Movie Selection Made Easy</p>
     <hr class="my-4" />
+    
+    <AuthorizeView>
+        <Authorized>
+            <div class="alert alert-success">
+                <h4>Welcome back, @context.User.Identity?.Name! 👋</h4>
+                <p>You're logged in and ready to create movie lists.</p>
+                <a href="/lists" class="btn btn-primary">Go to My Lists</a>
+            </div>
+        </Authorized>
+        <NotAuthorized>
+            <div class="alert alert-info">
+                <h4>Get Started</h4>
+                <p>Create an account to manage movie lists and start voting sessions.</p>
+                <div class="d-flex gap-2 justify-content-center">
+                    <a href="/Account/Register" class="btn btn-primary">Register</a>
+                    <a href="/Account/Login" class="btn btn-outline-primary">Login</a>
+                </div>
+            </div>
+        </NotAuthorized>
+    </AuthorizeView>
     
     <div class="row mt-5">
         <div class="col-md-4">
@@ -33,8 +54,5 @@
             </div>
         </div>
     </div>
-    
-    <div class="alert alert-info mt-4" role="alert">
-        <strong>Template Application</strong> - This is a base template for the MoviePicker application. Features will be implemented in subsequent development phases.
-    </div>
 </div>
+
