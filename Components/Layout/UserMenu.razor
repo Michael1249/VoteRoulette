@@ -23,14 +23,14 @@
                            @onkeydown="HandleKeyDown"
                            @onclick:stopPropagation="true"
                            @ref="editInputRef" />
-                    <button class="icon-button confirm" @onclick="SaveDisplayName" title="Save">✔</button>
+                    <button class="icon-button confirm" @onclick="SaveDisplayName" @onclick:stopPropagation="true" title="Save">✔</button>
                 }
                 else
                 {
                     <span class="nickname-label">@GetDisplayName(context.User)</span>
                     @if (isExpanded)
                     {
-                        <button class="icon-button edit" @onclick="StartEditing" title="Edit nickname">✏️</button>
+                        <button class="icon-button edit" @onclick="StartEditing" @onclick:stopPropagation="true" title="Edit nickname">✏️</button>
                     }
                 }
             </Authorized>
@@ -44,14 +44,14 @@
                            @onkeydown="HandleKeyDown"
                            @onclick:stopPropagation="true"
                            @ref="editInputRef" />
-                    <button class="icon-button confirm" @onclick="SaveDisplayName" title="Save">✔</button>
+                    <button class="icon-button confirm" @onclick="SaveDisplayName" @onclick:stopPropagation="true" title="Save">✔</button>
                 }
                 else
                 {
                     <span class="nickname-label">@GetGuestDisplayName()</span>
                     @if (isExpanded)
                     {
-                        <button class="icon-button edit" @onclick="StartEditing" title="Edit nickname">✏️</button>
+                        <button class="icon-button edit" @onclick="StartEditing" @onclick:stopPropagation="true" title="Edit nickname">✏️</button>
                     }
                 }
             </NotAuthorized>
