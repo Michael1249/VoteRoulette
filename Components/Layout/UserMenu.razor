@@ -1,15 +1,59 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using System.Security.Claims
 @using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Identity
+@using MoviePickerApp.Models
+@using Microsoft.JSInterop
+@inject UserManager<ApplicationUser> UserManager
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager NavigationManager
+@inject IJSRuntime JSRuntime
+@rendermode InteractiveServer
 
-<div class="expandable-menu @(isExpanded ? "expanded" : "collapsed")" @onclick="ToggleMenu">
+<div class="expandable-menu @(isExpanded ? "expanded" : "collapsed")" @onclick="HandleMenuClick">
     <div class="menu-title">
         <AuthorizeView>
             <Authorized>
-                @GetDisplayName(context.User)
+                @if (isEditing)
+                {
+                    <input type="text" 
+                           class="name-edit-input" 
+                           @bind="editingName" 
+                           @bind:event="oninput"
+                           @onkeydown="HandleKeyDown"
+                           @onclick:stopPropagation="true"
+                           @ref="editInputRef" />
+                    <button class="icon-button confirm" @onclick="SaveDisplayName" title="Save">✔</button>
+                }
+                else
+                {
+                    <span class="nickname-label">@GetDisplayName(context.User)</span>
+                    @if (isExpanded)
+                    {
+                        <button class="icon-button edit" @onclick="StartEditing" title="Edit nickname">✏️</button>
+                    }
+                }
             </Authorized>
             <NotAuthorized>
-                Guest
+                @if (isEditing)
+                {
+                    <input type="text" 
+                           class="name-edit-input" 
+                           @bind="editingName" 
+                           @bind:event="oninput"
+                           @onkeydown="HandleKeyDown"
+                           @onclick:stopPropagation="true"
+                           @ref="editInputRef" />
+                    <button class="icon-button confirm" @onclick="SaveDisplayName" title="Save">✔</button>
+                }
+                else
+                {
+                    <span class="nickname-label">@GetGuestDisplayName()</span>
+                    @if (isExpanded)
+                    {
+                        <button class="icon-button edit" @onclick="StartEditing" title="Edit nickname">✏️</button>
+                    }
+                }
             </NotAuthorized>
         </AuthorizeView>
     </div>
@@ -27,6 +71,11 @@
                 <a href="/Account/Logout" class="menu-button" data-enhance-nav="false">🚪 Logout</a>
             </Authorized>
             <NotAuthorized>
+                <div class="menu-info">
+                    Browsing as<br />
+                    <strong>Guest</strong>
+                </div>
+                <div class="menu-divider"></div>
                 <a href="/Account/Login" class="menu-button">🔑 Login</a>
                 <a href="/Account/Register" class="menu-button">✨ Register</a>
             </NotAuthorized>
@@ -36,6 +85,34 @@
 
 @code {
     private bool isExpanded = false;
+    private bool isEditing = false;
+    private string editingName = string.Empty;
+    private string currentDisplayName = string.Empty;
+    private string guestDisplayName = "Guest";
+    private ElementReference editInputRef;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // Load guest name from cookie
+            var storedName = await JSRuntime.InvokeAsync<string>("eval", "document.cookie.split('; ').find(row => row.startsWith('guestName='))?.split('=')[1] || ''");
+            if (!string.IsNullOrEmpty(storedName))
+            {
+                guestDisplayName = Uri.UnescapeDataString(storedName);
+                StateHasChanged();
+            }
+        }
+    }
+
+    private void HandleMenuClick()
+    {
+        // Don't allow collapsing while editing
+        if (!isEditing)
+        {
+            ToggleMenu();
+        }
+    }
 
     private void ToggleMenu()
     {
@@ -44,8 +121,100 @@
     
     private string GetDisplayName(ClaimsPrincipal user)
     {
+        // If we have a local updated name, use that
+        if (!string.IsNullOrEmpty(currentDisplayName))
+        {
+            return currentDisplayName;
+        }
+        
         return user.FindFirst("DisplayName")?.Value 
             ?? user.Identity?.Name 
             ?? "Unknown";
+    }
+
+    private string GetGuestDisplayName()
+    {
+        return !string.IsNullOrEmpty(currentDisplayName) ? currentDisplayName : guestDisplayName;
+    }
+
+    private async Task StartEditing()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        
+        if (authState.User.Identity?.IsAuthenticated == true)
+        {
+            currentDisplayName = GetDisplayName(authState.User);
+            editingName = currentDisplayName;
+        }
+        else
+        {
+            // Guest user
+            editingName = GetGuestDisplayName();
+        }
+        
+        isEditing = true;
+        StateHasChanged();
+        
+        // Focus the input after render
+        await Task.Delay(50);
+        await editInputRef.FocusAsync();
+    }
+
+    private async Task SaveDisplayName()
+    {
+        if (string.IsNullOrWhiteSpace(editingName))
+        {
+            // Don't save empty names
+            isEditing = false;
+            isExpanded = false;
+            return;
+        }
+
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        
+        if (authState.User.Identity?.IsAuthenticated == true)
+        {
+            // Authenticated user - save to database
+            var user = await UserManager.GetUserAsync(authState.User);
+            
+            if (user != null)
+            {
+                user.DisplayName = editingName.Trim();
+                var result = await UserManager.UpdateAsync(user);
+                
+                if (result.Succeeded)
+                {
+                    currentDisplayName = editingName.Trim();
+                }
+            }
+        }
+        else
+        {
+            // Guest user - save to cookie
+            var name = editingName.Trim();
+            currentDisplayName = name;
+            guestDisplayName = name;
+            
+            // Set cookie with 365 days expiration
+            await JSRuntime.InvokeVoidAsync("eval", 
+                $"document.cookie = 'guestName={Uri.EscapeDataString(name)}; path=/; max-age=31536000'");
+        }
+
+        isEditing = false;
+        isExpanded = false;
+        StateHasChanged();
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await SaveDisplayName();
+        }
+        else if (e.Key == "Escape")
+        {
+            isEditing = false;
+            StateHasChanged();
+        }
     }
 }
