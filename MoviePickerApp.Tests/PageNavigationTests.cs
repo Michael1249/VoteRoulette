@@ -26,7 +26,7 @@ public class PageNavigationTests : IClassFixture<CustomWebApplicationFactory>
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var content = await response.Content.ReadAsStringAsync();
-        content.Should().Contain("SpinVote");
+        content.Should().Contain("VoteRoulette");
         content.Should().Contain("Enter Room Code");
     }
 
