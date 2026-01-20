@@ -10,8 +10,6 @@ public class Movie
     [Key]
     public Guid MovieId { get; set; } = Guid.NewGuid();
 
-    public Guid ListId { get; set; }
-
     [Required]
     [MaxLength(255)]
     public required string Title { get; set; }
@@ -37,7 +35,7 @@ public class Movie
     public string? AddedByUserId { get; set; }
 
     // Navigation properties
-    public virtual MovieList List { get; set; } = null!;
     public virtual ApplicationUser? AddedBy { get; set; }
+    public virtual ICollection<MovieListItem> MovieListItems { get; set; } = new List<MovieListItem>();
     public virtual ICollection<VetoHistory> VetoHistory { get; set; } = new List<VetoHistory>();
 }

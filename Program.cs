@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using MoviePickerApp.Components;
 using MoviePickerApp.Data;
 using MoviePickerApp.Models;
+using MoviePickerApp.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -31,6 +32,12 @@ if (builder.Environment.EnvironmentName != "Test")
     .AddDefaultTokenProviders()
     .AddClaimsPrincipalFactory<CustomUserClaimsPrincipalFactory>();
 }
+
+// Register application services
+builder.Services.AddScoped<IMovieListService, MovieListService>();
+builder.Services.AddScoped<IMovieService, MockTmdbMovieService>(); // Use mock for now (no API key needed)
+// When ready for real TMDB: builder.Services.AddScoped<IMovieService, TmdbMovieService>();
+builder.Services.AddHttpClient<TmdbMovieService>(); // For when we switch to real TMDB
 
 // Add services to the container.
 builder.Services.AddRazorComponents()

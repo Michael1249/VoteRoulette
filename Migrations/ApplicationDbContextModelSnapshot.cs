@@ -271,9 +271,6 @@ namespace MoviePickerApp.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("ListId")
-                        .HasColumnType("TEXT");
-
                     b.Property<string>("PreviewImageUrl")
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
@@ -288,8 +285,6 @@ namespace MoviePickerApp.Migrations
                     b.HasIndex("AddedByUserId");
 
                     b.HasIndex("ExternalMovieId");
-
-                    b.HasIndex("ListId");
 
                     b.HasIndex("Title");
 
@@ -334,6 +329,36 @@ namespace MoviePickerApp.Migrations
                     b.HasIndex("Title");
 
                     b.ToTable("MovieLists");
+                });
+
+            modelBuilder.Entity("MoviePickerApp.Models.MovieListItem", b =>
+                {
+                    b.Property<Guid>("MovieListItemId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("AddedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("DisplayOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("MovieId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("MovieListId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("MovieListItemId");
+
+                    b.HasIndex("MovieId");
+
+                    b.HasIndex("MovieListId");
+
+                    b.HasIndex("MovieListId", "MovieId")
+                        .IsUnique();
+
+                    b.ToTable("MovieListItems");
                 });
 
             modelBuilder.Entity("MoviePickerApp.Models.RoomParticipant", b =>
@@ -603,15 +628,7 @@ namespace MoviePickerApp.Migrations
                         .HasForeignKey("AddedByUserId")
                         .OnDelete(DeleteBehavior.SetNull);
 
-                    b.HasOne("MoviePickerApp.Models.MovieList", "List")
-                        .WithMany("Movies")
-                        .HasForeignKey("ListId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
                     b.Navigation("AddedBy");
-
-                    b.Navigation("List");
                 });
 
             modelBuilder.Entity("MoviePickerApp.Models.MovieList", b =>
@@ -623,6 +640,25 @@ namespace MoviePickerApp.Migrations
                         .IsRequired();
 
                     b.Navigation("Owner");
+                });
+
+            modelBuilder.Entity("MoviePickerApp.Models.MovieListItem", b =>
+                {
+                    b.HasOne("MoviePickerApp.Models.Movie", "Movie")
+                        .WithMany("MovieListItems")
+                        .HasForeignKey("MovieId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MoviePickerApp.Models.MovieList", "MovieList")
+                        .WithMany("MovieListItems")
+                        .HasForeignKey("MovieListId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Movie");
+
+                    b.Navigation("MovieList");
                 });
 
             modelBuilder.Entity("MoviePickerApp.Models.RoomParticipant", b =>
@@ -718,6 +754,8 @@ namespace MoviePickerApp.Migrations
 
             modelBuilder.Entity("MoviePickerApp.Models.Movie", b =>
                 {
+                    b.Navigation("MovieListItems");
+
                     b.Navigation("VetoHistory");
                 });
 
@@ -725,7 +763,7 @@ namespace MoviePickerApp.Migrations
                 {
                     b.Navigation("Admins");
 
-                    b.Navigation("Movies");
+                    b.Navigation("MovieListItems");
 
                     b.Navigation("VotingRooms");
                 });

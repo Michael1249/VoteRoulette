@@ -18,6 +18,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<MovieList> MovieLists { get; set; } = null!;
     public DbSet<ListAdmin> ListAdmins { get; set; } = null!;
     public DbSet<Movie> Movies { get; set; } = null!;
+    public DbSet<MovieListItem> MovieListItems { get; set; } = null!;
     public DbSet<VotingRoom> VotingRooms { get; set; } = null!;
     public DbSet<RoomParticipant> RoomParticipants { get; set; } = null!;
     public DbSet<VetoHistory> VetoHistory { get; set; } = null!;
@@ -68,19 +69,32 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         modelBuilder.Entity<Movie>(entity =>
         {
             entity.HasKey(e => e.MovieId);
-            entity.HasIndex(e => e.ListId);
             entity.HasIndex(e => e.Title);
             entity.HasIndex(e => e.ExternalMovieId);
-
-            entity.HasOne(e => e.List)
-                .WithMany(l => l.Movies)
-                .HasForeignKey(e => e.ListId)
-                .OnDelete(DeleteBehavior.Cascade);
 
             entity.HasOne(e => e.AddedBy)
                 .WithMany(u => u.AddedMovies)
                 .HasForeignKey(e => e.AddedByUserId)
                 .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // MovieListItem configuration (junction table)
+        modelBuilder.Entity<MovieListItem>(entity =>
+        {
+            entity.HasKey(e => e.MovieListItemId);
+            entity.HasIndex(e => new { e.MovieListId, e.MovieId }).IsUnique();
+            entity.HasIndex(e => e.MovieListId);
+            entity.HasIndex(e => e.MovieId);
+
+            entity.HasOne(e => e.MovieList)
+                .WithMany(l => l.MovieListItems)
+                .HasForeignKey(e => e.MovieListId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.Movie)
+                .WithMany(m => m.MovieListItems)
+                .HasForeignKey(e => e.MovieId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         // VotingRoom configuration

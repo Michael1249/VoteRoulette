@@ -1,0 +1,143 @@
+using Microsoft.EntityFrameworkCore;
+using MoviePickerApp.Data;
+using MoviePickerApp.Models;
+
+namespace MoviePickerApp.Services;
+
+/// <summary>
+/// Service for managing movie lists and movies within lists
+/// </summary>
+public class MovieListService : IMovieListService
+{
+    private readonly ApplicationDbContext _context;
+
+    public MovieListService(ApplicationDbContext context)
+    {
+        _context = context;
+    }
+
+    public async Task<MovieList?> GetByIdAsync(Guid listId)
+    {
+        return await _context.MovieLists
+            .Include(l => l.Owner)
+            .FirstOrDefaultAsync(l => l.ListId == listId);
+    }
+
+    public async Task<List<MovieList>> GetAllForUserAsync(string userId)
+    {
+        return await _context.MovieLists
+            .Where(l => l.OwnerId == userId)
+            .OrderByDescending(l => l.CreatedAt)
+            .ToListAsync();
+    }
+
+    public async Task<MovieList> CreateAsync(string userId, string title, string? description = null)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            throw new ArgumentException("Title cannot be empty", nameof(title));
+        }
+
+        var movieList = new MovieList
+        {
+            OwnerId = userId,
+            Title = title,
+            Description = description
+        };
+
+        _context.MovieLists.Add(movieList);
+        await _context.SaveChangesAsync();
+
+        return movieList;
+    }
+
+    public async Task<bool> UpdateAsync(Guid listId, string title, string? description)
+    {
+        var movieList = await _context.MovieLists.FindAsync(listId);
+        if (movieList == null)
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            throw new ArgumentException("Title cannot be empty", nameof(title));
+        }
+
+        movieList.Title = title;
+        movieList.Description = description;
+
+        await _context.SaveChangesAsync();
+        return true;
+    }
+
+    public async Task<bool> DeleteAsync(Guid listId)
+    {
+        var movieList = await _context.MovieLists.FindAsync(listId);
+        if (movieList == null)
+        {
+            return false;
+        }
+
+        _context.MovieLists.Remove(movieList);
+        await _context.SaveChangesAsync();
+        return true;
+    }
+
+    public async Task<bool> AddMovieAsync(Guid listId, Guid movieId)
+    {
+        // Check if list and movie exist
+        var list = await _context.MovieLists.FindAsync(listId);
+        var movie = await _context.Movies.FindAsync(movieId);
+
+        if (list == null || movie == null)
+        {
+            return false;
+        }
+
+        // Check if already exists
+        var exists = await _context.MovieListItems
+            .AnyAsync(mli => mli.MovieListId == listId && mli.MovieId == movieId);
+
+        if (exists)
+        {
+            return false; // Already in list
+        }
+
+        var movieListItem = new MovieListItem
+        {
+            MovieListId = listId,
+            MovieId = movieId,
+            AddedAt = DateTime.UtcNow
+        };
+
+        _context.MovieListItems.Add(movieListItem);
+        await _context.SaveChangesAsync();
+        return true;
+    }
+
+    public async Task<bool> RemoveMovieAsync(Guid listId, Guid movieId)
+    {
+        var movieListItem = await _context.MovieListItems
+            .FirstOrDefaultAsync(mli => mli.MovieListId == listId && mli.MovieId == movieId);
+
+        if (movieListItem == null)
+        {
+            return false;
+        }
+
+        _context.MovieListItems.Remove(movieListItem);
+        await _context.SaveChangesAsync();
+        return true;
+    }
+
+    public async Task<List<Movie>> GetMoviesInListAsync(Guid listId)
+    {
+        return await _context.MovieListItems
+            .Where(mli => mli.MovieListId == listId)
+            .Include(mli => mli.Movie)
+            .OrderBy(mli => mli.AddedAt)
+            .Select(mli => mli.Movie)
+            .ToListAsync();
+    }
+}

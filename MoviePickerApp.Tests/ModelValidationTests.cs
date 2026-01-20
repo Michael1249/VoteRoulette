@@ -90,7 +90,6 @@ public class ModelValidationTests
         // Arrange & Act
         var movie = new Movie
         {
-            ListId = Guid.NewGuid(),
             Title = "Inception"
         };
 

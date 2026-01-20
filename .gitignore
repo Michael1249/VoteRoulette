@@ -13,6 +13,9 @@ coverage.cobertura.xml
 *.db-shm
 *.db-wal
 
+# Secrets and API keys
+appsettings.Development.json
+
 # User-specific files
 *.rsuser
 *.suo

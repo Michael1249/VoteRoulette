@@ -35,6 +35,6 @@ public class MovieList
     // Navigation properties
     public virtual ApplicationUser Owner { get; set; } = null!;
     public virtual ICollection<ListAdmin> Admins { get; set; } = new List<ListAdmin>();
-    public virtual ICollection<Movie> Movies { get; set; } = new List<Movie>();
+    public virtual ICollection<MovieListItem> MovieListItems { get; set; } = new List<MovieListItem>();
     public virtual ICollection<VotingRoom> VotingRooms { get; set; } = new List<VotingRoom>();
 }
