@@ -397,4 +397,153 @@ public class MovieListServiceTests
         // Assert
         Assert.False(result);
     }
+
+    [Fact]
+    public async Task AddMovieFromExternalAsync_CreatesNewMovie_WhenMovieDoesNotExist()
+    {
+        // Arrange
+        using var context = GetInMemoryContext();
+        var service = new MovieListService(context);
+        var user = new ApplicationUser { UserName = "test@example.com", Email = "test@example.com", DisplayName = "Test" };
+        var list = new MovieList { OwnerId = user.Id, Title = "Test List" };
+        
+        context.Users.Add(user);
+        context.MovieLists.Add(list);
+        await context.SaveChangesAsync();
+
+        // Act
+        var result = await service.AddMovieFromExternalAsync(
+            list.ListId,
+            "tmdb_12345",
+            "The Matrix",
+            "A computer hacker learns the truth",
+            "https://image.tmdb.org/poster.jpg",
+            1999
+        );
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.Equal("The Matrix", result.Title);
+        Assert.Equal("tmdb_12345", result.ExternalMovieId);
+        Assert.Equal("A computer hacker learns the truth", result.Description);
+        Assert.Equal("https://image.tmdb.org/poster.jpg", result.PreviewImageUrl);
+
+        // Verify movie was created in database
+        var movie = await context.Movies.FirstOrDefaultAsync(m => m.ExternalMovieId == "tmdb_12345");
+        Assert.NotNull(movie);
+
+        // Verify movie was added to list
+        var listItem = await context.MovieListItems
+            .FirstOrDefaultAsync(mli => mli.MovieListId == list.ListId && mli.MovieId == result.MovieId);
+        Assert.NotNull(listItem);
+    }
+
+    [Fact]
+    public async Task AddMovieFromExternalAsync_ReusesExistingMovie_WhenMovieExists()
+    {
+        // Arrange
+        using var context = GetInMemoryContext();
+        var service = new MovieListService(context);
+        var user = new ApplicationUser { UserName = "test@example.com", Email = "test@example.com", DisplayName = "Test" };
+        var list = new MovieList { OwnerId = user.Id, Title = "Test List" };
+        var existingMovie = new Movie
+        {
+            Title = "The Matrix",
+            ExternalMovieId = "tmdb_12345",
+            Description = "Original description"
+        };
+        
+        context.Users.Add(user);
+        context.MovieLists.Add(list);
+        context.Movies.Add(existingMovie);
+        await context.SaveChangesAsync();
+
+        var originalMovieCount = await context.Movies.CountAsync();
+
+        // Act
+        var result = await service.AddMovieFromExternalAsync(
+            list.ListId,
+            "tmdb_12345",  // Same external ID
+            "The Matrix (new title)",  // Different title
+            "New description",
+            "https://new.url/poster.jpg"
+        );
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.Equal(existingMovie.MovieId, result.MovieId); // Same movie ID
+        Assert.Equal("The Matrix", result.Title); // Original title preserved
+        
+        // Verify no new movie was created
+        var newMovieCount = await context.Movies.CountAsync();
+        Assert.Equal(originalMovieCount, newMovieCount);
+
+        // Verify movie was added to list
+        var listItem = await context.MovieListItems
+            .FirstOrDefaultAsync(mli => mli.MovieListId == list.ListId && mli.MovieId == result.MovieId);
+        Assert.NotNull(listItem);
+    }
+
+    [Fact]
+    public async Task AddMovieFromExternalAsync_DoesNotDuplicate_WhenMovieAlreadyInList()
+    {
+        // Arrange
+        using var context = GetInMemoryContext();
+        var service = new MovieListService(context);
+        var user = new ApplicationUser { UserName = "test@example.com", Email = "test@example.com", DisplayName = "Test" };
+        var list = new MovieList { OwnerId = user.Id, Title = "Test List" };
+        var movie = new Movie
+        {
+            Title = "The Matrix",
+            ExternalMovieId = "tmdb_12345"
+        };
+        var existingListItem = new MovieListItem
+        {
+            MovieListId = list.ListId,
+            MovieId = movie.MovieId
+        };
+        
+        context.Users.Add(user);
+        context.MovieLists.Add(list);
+        context.Movies.Add(movie);
+        context.MovieListItems.Add(existingListItem);
+        await context.SaveChangesAsync();
+
+        var originalListItemCount = await context.MovieListItems
+            .Where(mli => mli.MovieListId == list.ListId)
+            .CountAsync();
+
+        // Act
+        var result = await service.AddMovieFromExternalAsync(
+            list.ListId,
+            "tmdb_12345",
+            "The Matrix"
+        );
+
+        // Assert
+        Assert.NotNull(result);
+        
+        // Verify no duplicate list item was created
+        var newListItemCount = await context.MovieListItems
+            .Where(mli => mli.MovieListId == list.ListId)
+            .CountAsync();
+        Assert.Equal(originalListItemCount, newListItemCount);
+    }
+
+    [Fact]
+    public async Task AddMovieFromExternalAsync_ThrowsException_WhenListNotExists()
+    {
+        // Arrange
+        using var context = GetInMemoryContext();
+        var service = new MovieListService(context);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.AddMovieFromExternalAsync(
+                Guid.NewGuid(),
+                "tmdb_12345",
+                "The Matrix"
+            )
+        );
+    }
 }

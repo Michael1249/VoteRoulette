@@ -69,7 +69,7 @@ public class PageNavigationTests : IClassFixture<CustomWebApplicationFactory>
     }
 
     [Fact]
-    public async Task BrowseMoviesPage_Should_Show_Auth_Prompt_For_Guest()
+    public async Task BrowseMoviesPage_Should_Show_Search_Interface_For_Guest()
     {
         // Act
         var response = await _client.GetAsync("/movies/browse");
@@ -77,7 +77,8 @@ public class PageNavigationTests : IClassFixture<CustomWebApplicationFactory>
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var content = await response.Content.ReadAsStringAsync();
-        content.Should().Contain("Want to create and manage your own movie lists?");
+        content.Should().Contain("Search Movies");
+        content.Should().Contain("Find movies from TMDB and save them to your lists");
     }
 
     [Fact]
