@@ -1,0 +1,171 @@
+@using Microsoft.AspNetCore.Components.Web
+@using MoviePickerApp.Models
+@using MoviePickerApp.Services
+@inject IMovieListService MovieListService
+
+<div class="save-dropdown-overlay" @onclick="Close"></div>
+<div class="save-dropdown" @onclick:stopPropagation="true" style="top: @(PositionY)px; left: @(PositionX)px;">
+    <div class="dropdown-header">
+        <h4>📑 Save to List</h4>
+        <button class="btn-close" @onclick="Close">&times;</button>
+    </div>
+    
+    @if (!IsAuthenticated)
+    {
+        <div class="dropdown-guest-prompt">
+            <p>🔒 Login to save movies to your lists</p>
+            <a href="/Account/Login" class="btn-guest-login">Login</a>
+            <a href="/Account/Register" class="btn-guest-register">Register</a>
+        </div>
+    }
+    else if (isLoading)
+    {
+        <div class="dropdown-loading">
+            <p>Loading...</p>
+        </div>
+    }
+    else if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="dropdown-error">
+            <p>⚠️ @errorMessage</p>
+        </div>
+    }
+    else
+    {
+        <div class="dropdown-lists">
+            @if (UserLists.Count == 0)
+            {
+                <div class="dropdown-empty">
+                    <p>You don't have any lists yet!</p>
+                </div>
+            }
+            else
+            {
+                @foreach (var list in UserLists)
+                {
+                    var isInList = ListsContainingMovie.Contains(list.ListId);
+                    <div class="list-item @(isInList ? "list-item-selected" : "")" 
+                         @onclick="() => ToggleMovieInList(list.ListId, isInList)">
+                        <div class="list-info">
+                            <div class="list-name">@list.Title</div>
+                            @if (!string.IsNullOrEmpty(list.Description))
+                            {
+                                <div class="list-description">@list.Description</div>
+                            }
+                        </div>
+                        <span class="list-bookmark">@(isInList ? "⛊" : "⛉")</span>
+                    </div>
+                }
+            }
+        </div>
+        
+        <div class="dropdown-footer">
+            <button class="btn-create-new" @onclick="HandleCreateNewList">
+                ➕ Create New List
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public MovieDto Movie { get; set; } = null!;
+    
+    [Parameter]
+    public List<MovieList> UserLists { get; set; } = new();
+    
+    [Parameter]
+    public bool IsAuthenticated { get; set; }
+    
+    [Parameter]
+    public int PositionX { get; set; }
+    
+    [Parameter]
+    public int PositionY { get; set; }
+    
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+    
+    [Parameter]
+    public EventCallback OnCreateNewList { get; set; }
+    
+    private HashSet<Guid> ListsContainingMovie { get; set; } = new();
+    private bool isLoading = true;
+    private string? errorMessage = null;
+    
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadListsContainingMovie();
+    }
+    
+    private async Task LoadListsContainingMovie()
+    {
+        try
+        {
+            isLoading = true;
+            ListsContainingMovie.Clear();
+            
+            foreach (var list in UserLists)
+            {
+                var moviesInList = await MovieListService.GetMoviesInListAsync(list.ListId);
+                if (moviesInList.Any(m => m.ExternalMovieId == Movie.ExternalId))
+                {
+                    ListsContainingMovie.Add(list.ListId);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Failed to load lists";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+    
+    private async Task ToggleMovieInList(Guid listId, bool currentlyInList)
+    {
+        try
+        {
+            if (currentlyInList)
+            {
+                // Find existing movie by ExternalMovieId and remove it
+                var moviesInList = await MovieListService.GetMoviesInListAsync(listId);
+                var existingMovie = moviesInList.FirstOrDefault(m => m.ExternalMovieId == Movie.ExternalId);
+                if (existingMovie != null)
+                {
+                    await MovieListService.RemoveMovieAsync(listId, existingMovie.MovieId);
+                    ListsContainingMovie.Remove(listId);
+                }
+            }
+            else
+            {
+                // Add movie from external source (TMDB)
+                await MovieListService.AddMovieFromExternalAsync(
+                    listId, 
+                    Movie.ExternalId, 
+                    Movie.Title, 
+                    Movie.Description, 
+                    Movie.PosterUrl, 
+                    Movie.ReleaseYear
+                );
+                ListsContainingMovie.Add(listId);
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Failed to update list";
+        }
+    }
+    
+    private async Task Close()
+    {
+        await OnClose.InvokeAsync();
+    }
+    
+    private async Task HandleCreateNewList()
+    {
+        await OnCreateNewList.InvokeAsync();
+    }
+}

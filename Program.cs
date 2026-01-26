@@ -35,8 +35,8 @@ if (builder.Environment.EnvironmentName != "Test")
 
 // Register application services
 builder.Services.AddScoped<IMovieListService, MovieListService>();
-builder.Services.AddScoped<IMovieService, MockTmdbMovieService>(); // Use mock for now (no API key needed)
-// When ready for real TMDB: builder.Services.AddScoped<IMovieService, TmdbMovieService>();
+builder.Services.AddScoped<IMovieService, TmdbMovieService>(); // Use real TMDB API
+// For testing without API key: builder.Services.AddScoped<IMovieService, MockTmdbMovieService>();
 builder.Services.AddHttpClient<TmdbMovieService>(); // For when we switch to real TMDB
 
 // Add services to the container.

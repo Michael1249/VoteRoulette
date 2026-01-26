@@ -1,52 +1,289 @@
 @page "/movies/browse"
+@rendermode InteractiveServer
+@implements IDisposable
 @using Microsoft.AspNetCore.Components.Authorization
+@using MoviePickerApp.Services
+@using MoviePickerApp.Models
+@using System.Timers
+@inject IMovieService MovieService
+@inject IMovieListService MovieListService
+@inject AuthenticationStateProvider AuthenticationStateProvider
 
 <PageTitle>Browse Movies - VoteRoulette</PageTitle>
 
 <div class="browse-container">
     <div class="browse-header">
-        <h1>🎥 Browse Movies</h1>
-        <p>Explore movie lists and collections</p>
+        <h1>🎬 Search Movies</h1>
+        <p>Find movies from TMDB and save them to your lists</p>
     </div>
     
-    <AuthorizeView>
-        <NotAuthorized>
-            <div class="auth-prompt">
-                <p>Want to create and manage your own movie lists?</p>
-                <div class="auth-buttons">
-                    <a href="/Account/Login" class="btn-auth">Login</a>
-                    <a href="/Account/Register" class="btn-auth">Register</a>
-                </div>
+    <!-- TMDB Search Section -->
+    <div class="search-section">
+        <div class="search-box">
+            <input type="text" 
+                   value="@searchQuery"
+                   @oninput="OnSearchInput"
+                   placeholder="Search for movies... (e.g., Inception, The Matrix)"
+                   class="search-input" />
+        </div>
+        
+        @if (!string.IsNullOrEmpty(searchError))
+        {
+            <div class="search-error">⚠️ @searchError</div>
+        }
+        
+        @if (isSearching)
+        {
+            <div class="search-loading">
+                <p>🔍 Searching...</p>
             </div>
-        </NotAuthorized>
-    </AuthorizeView>
-    
-    <div class="lists-sections">
-        <section class="lists-section">
-            <AuthorizeView>
-                <Authorized>
-                    <div class="section-header">
-                        <h2>⭐ My Lists</h2>
-                    </div>
-                    <div class="lists-grid">
-                        <div class="empty-state">
-                            <p>You haven't created any lists yet.</p>
-                            <a href="/lists/create" class="btn-empty">Create Your First List</a>
+        }
+        else if (searchResults.Count > 0)
+        {
+            <div class="search-results">
+                <div class="results-header">
+                    <h3>Found @searchResults.Count movie(s)</h3>
+                </div>
+                <div class="search-results-container">
+                    <div class="movies-grid">
+                        @foreach (var movie in searchResults)
+                        {
+                            var isSaved = IsMovieInAnyList(movie.ExternalId);
+                            <div class="movie-card">
+                            <div class="movie-poster">
+                                @if (!string.IsNullOrEmpty(movie.PosterUrl))
+                                {
+                                    <img src="https://image.tmdb.org/t/p/w500@(movie.PosterUrl)" alt="@movie.Title" loading="lazy" />
+                                }
+                                else
+                                {
+                                    <div class="poster-placeholder">🎬</div>
+                                }
+                                
+                                <div class="movie-overlay">
+                                    <div class="movie-title-year">
+                                        <h4>@movie.Title</h4>
+                                        @if (movie.ReleaseYear.HasValue)
+                                        {
+                                            <span class="year">@movie.ReleaseYear</span>
+                                        }
+                                    </div>
+                                </div>
+                                
+                                <button class="btn-bookmark" @onclick="(e) => ShowSaveDropdown(movie, e)" title="@(isSaved ? "Saved to list" : "Save to list")">
+                                    @(isSaved ? "⛊" : "⛉")
+                                </button>
+                            </div>
                         </div>
-                    </div>
-                    
-                    <div class="section-divider"></div>
-                </Authorized>
-            </AuthorizeView>
-            
-            <div class="section-header">
-                <h2>🌟 All Lists</h2>
-            </div>
-            <div class="lists-grid">
-                <div class="empty-state">
-                    <p>No public movie lists available yet.</p>
+                    }
                 </div>
+            </div>            </div>        }
+        else if (hasSearched && !isSearching)
+        {
+            <div class="no-results">
+                <p>No movies found. Try a different search term.</p>
             </div>
-        </section>
+        }
+        else if (string.IsNullOrWhiteSpace(searchQuery))
+        {
+            <div class="search-prompt">
+                <p>Start typing to search for movies...</p>
+            </div>
+        }
     </div>
 </div>
+
+@* Modals wrapper *@
+<div>
+    @if (showSaveDropdown && selectedMovie != null)
+    {
+        <SaveMovieDropdown 
+            Movie="selectedMovie"
+            UserLists="userLists"
+            IsAuthenticated="isAuthenticated"
+            PositionX="dropdownX"
+            PositionY="dropdownY"
+            OnClose="CloseSaveDropdown"
+            OnCreateNewList="ShowCreateListModal" />
+    }
+
+    @if (showCreateListModal)
+    {
+        <CreateListModal 
+            UserId="@currentUserId"
+            OnListCreated="HandleListCreated"
+            OnClose="CloseCreateListModal" />
+    }
+</div>
+
+@code {
+    private string searchQuery = "";
+    private List<MovieDto> searchResults = new();
+    private List<MovieList> userLists = new();
+    private HashSet<string> savedMovieExternalIds = new();
+    private bool isSearching = false;
+    private bool hasSearched = false;
+    private string? searchError = null;
+    private string currentUserId = string.Empty;
+    private bool isAuthenticated = false;
+    
+    // Dropdown state
+    private bool showSaveDropdown = false;
+    private MovieDto? selectedMovie = null;
+    private int dropdownX = 0;
+    private int dropdownY = 0;
+    
+    // Modal state
+    private bool showCreateListModal = false;
+    
+    // Debounce timer
+    private System.Threading.Timer? debounceTimer;
+    private const int DebounceDelay = 500; // milliseconds
+    
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadUserLists();
+    }
+    
+    public void Dispose()
+    {
+        debounceTimer?.Dispose();
+    }
+    
+    private async Task LoadUserLists()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+        
+        isAuthenticated = user.Identity?.IsAuthenticated == true;
+        
+        if (isAuthenticated)
+        {
+            var userId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if (!string.IsNullOrEmpty(userId))
+            {
+                currentUserId = userId;
+                userLists = await MovieListService.GetAllForUserAsync(userId);
+                await LoadSavedMovieIds();
+            }
+        }
+    }
+    
+    private async Task LoadSavedMovieIds()
+    {
+        savedMovieExternalIds.Clear();
+        
+        foreach (var list in userLists)
+        {
+            var moviesInList = await MovieListService.GetMoviesInListAsync(list.ListId);
+            foreach (var movie in moviesInList)
+            {
+                if (!string.IsNullOrEmpty(movie.ExternalMovieId))
+                {
+                    savedMovieExternalIds.Add(movie.ExternalMovieId);
+                }
+            }
+        }
+    }
+    
+    private void OnSearchInput(ChangeEventArgs e)
+    {
+        searchQuery = e.Value?.ToString() ?? "";
+        
+        // Cancel previous timer
+        debounceTimer?.Dispose();
+        
+        if (string.IsNullOrWhiteSpace(searchQuery))
+        {
+            searchResults.Clear();
+            hasSearched = false;
+            searchError = null;
+            return;
+        }
+        
+        // Start new timer
+        debounceTimer = new System.Threading.Timer(async _ =>
+        {
+            await InvokeAsync(async () =>
+            {
+                await SearchMovies();
+                StateHasChanged();
+            });
+        }, null, DebounceDelay, Timeout.Infinite);
+    }
+    
+    private async Task SearchMovies()
+    {
+        if (string.IsNullOrWhiteSpace(searchQuery))
+        {
+            return;
+        }
+        
+        isSearching = true;
+        searchError = null;
+        hasSearched = false;
+        
+        try
+        {
+            searchResults = await MovieService.SearchAsync(searchQuery);
+            hasSearched = true;
+        }
+        catch (Exception ex)
+        {
+            searchError = "Failed to search movies. Please try again.";
+            searchResults.Clear();
+        }
+        finally
+        {
+            isSearching = false;
+        }
+    }
+    
+    private bool IsMovieInAnyList(string externalId)
+    {
+        if (string.IsNullOrEmpty(externalId))
+            return false;
+        
+        return savedMovieExternalIds.Contains(externalId);
+    }
+    
+    private void ShowSaveDropdown(MovieDto movie, MouseEventArgs e)
+    {
+        selectedMovie = movie;
+        dropdownX = (int)e.ClientX;
+        dropdownY = (int)e.ClientY;
+        showSaveDropdown = true;
+    }
+    
+    private async Task CloseSaveDropdown()
+    {
+        showSaveDropdown = false;
+        selectedMovie = null;
+        // Reload lists in case new one was added
+        await LoadUserLists();
+    }
+    
+    private void ShowCreateListModal()
+    {
+        showSaveDropdown = false;
+        showCreateListModal = true;
+        StateHasChanged();
+    }
+    
+    private async Task CloseCreateListModal()
+    {
+        showCreateListModal = false;
+    }
+    
+    private async Task HandleListCreated(MovieList newList)
+    {
+        showCreateListModal = false;
+        await LoadUserLists();
+        
+        // If we were saving a movie, show the dropdown again with updated list
+        if (selectedMovie != null)
+        {
+            showSaveDropdown = true;
+        }
+    }
+}

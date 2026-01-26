@@ -1,0 +1,106 @@
+@using Microsoft.AspNetCore.Components.Forms
+@using MoviePickerApp.Services
+@using MoviePickerApp.Models
+@inject IMovieListService MovieListService
+
+<div class="modal-overlay" @onclick="Close">
+    <div class="modal-container" @onclick:stopPropagation="true">
+        <div class="modal-header">
+            <h3>➕ Create New List</h3>
+        </div>
+        
+        <div class="modal-body">
+            <EditForm Model="@formModel" OnValidSubmit="HandleSubmit">
+                <DataAnnotationsValidator />
+            
+            <div class="form-group">
+                <label for="title">Title <span class="required">*</span></label>
+                <input type="text" id="title" @oninput="OnTitleInput" value="@formModel.Title" class="form-input" placeholder="e.g. Action Movies" />
+            </div>
+            
+            <div class="form-group">
+                <label for="description">Description (optional)</label>
+                <InputTextArea id="description" @bind-Value="formModel.Description" class="form-textarea" 
+                               placeholder="Add a description for your list..." rows="3" />
+                <ValidationMessage For="@(() => formModel.Description)" class="validation-error" />
+            </div>
+            
+            @if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="error-message">
+                    ⚠️ @errorMessage
+                </div>
+            }
+            
+            <div class="modal-footer">
+                <button type="button" class="btn-cancel" @onclick="Close" disabled="@isSubmitting">
+                    Cancel
+                </button>
+                <button type="submit" class="btn-submit" disabled="@(isSubmitting || string.IsNullOrWhiteSpace(formModel.Title))">
+                    @if (isSubmitting)
+                    {
+                        <span>Creating...</span>
+                    }
+                    else
+                    {
+                        <span>Create List</span>
+                    }
+                </button>
+            </div>
+        </EditForm>
+    </div>
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public string UserId { get; set; } = string.Empty;
+    
+    [Parameter]
+    public EventCallback<MoviePickerApp.Models.MovieList> OnListCreated { get; set; }
+    
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+    
+    private CreateListFormModel formModel = new();
+    private bool isSubmitting = false;
+    private string? errorMessage = null;
+    
+    private void OnTitleInput(ChangeEventArgs e)
+    {
+        formModel.Title = e.Value?.ToString() ?? string.Empty;
+        StateHasChanged();
+    }
+    
+    private class CreateListFormModel
+    {
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Title is required")]
+        [System.ComponentModel.DataAnnotations.StringLength(200, ErrorMessage = "Title must be 200 characters or less")]
+        public string Title { get; set; } = string.Empty;
+        
+        [System.ComponentModel.DataAnnotations.StringLength(1000, ErrorMessage = "Description must be 1000 characters or less")]
+        public string? Description { get; set; }
+    }
+    
+    private async Task HandleSubmit()
+    {
+        try
+        {
+            isSubmitting = true;
+            errorMessage = null;
+            
+            var newList = await MovieListService.CreateAsync(UserId, formModel.Title, formModel.Description);
+            await OnListCreated.InvokeAsync(newList);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Failed to create list. Please try again.";
+            isSubmitting = false;
+        }
+    }
+    
+    private async Task Close()
+    {
+        await OnClose.InvokeAsync();
+    }
+}

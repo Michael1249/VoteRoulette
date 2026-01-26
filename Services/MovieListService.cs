@@ -116,6 +116,60 @@ public class MovieListService : IMovieListService
         return true;
     }
 
+    public async Task<Movie> AddMovieFromExternalAsync(Guid listId, string externalId, string title, string? description = null, string? posterUrl = null, int? releaseYear = null)
+    {
+        // Check if list exists
+        var list = await _context.MovieLists.FindAsync(listId);
+        if (list == null)
+        {
+            throw new ArgumentException("List not found", nameof(listId));
+        }
+
+        // Check if movie with this external ID already exists
+        var existingMovie = await _context.Movies
+            .FirstOrDefaultAsync(m => m.ExternalMovieId == externalId);
+
+        Movie movie;
+        if (existingMovie != null)
+        {
+            movie = existingMovie;
+        }
+        else
+        {
+            // Create new movie
+            movie = new Movie
+            {
+                Title = title,
+                Description = description,
+                PreviewImageUrl = posterUrl,
+                ExternalMovieId = externalId,
+                AddedAt = DateTime.UtcNow
+            };
+
+            _context.Movies.Add(movie);
+            await _context.SaveChangesAsync();
+        }
+
+        // Check if already in list
+        var exists = await _context.MovieListItems
+            .AnyAsync(mli => mli.MovieListId == listId && mli.MovieId == movie.MovieId);
+
+        if (!exists)
+        {
+            var movieListItem = new MovieListItem
+            {
+                MovieListId = listId,
+                MovieId = movie.MovieId,
+                AddedAt = DateTime.UtcNow
+            };
+
+            _context.MovieListItems.Add(movieListItem);
+            await _context.SaveChangesAsync();
+        }
+
+        return movie;
+    }
+
     public async Task<bool> RemoveMovieAsync(Guid listId, Guid movieId)
     {
         var movieListItem = await _context.MovieListItems
