@@ -31,6 +31,34 @@ public class Movie
     [MaxLength(100)]
     public string? ExternalMovieId { get; set; }
 
+    /// <summary>
+    /// Movie tagline
+    /// </summary>
+    [MaxLength(500)]
+    public string? Tagline { get; set; }
+
+    /// <summary>
+    /// Runtime in minutes
+    /// </summary>
+    public int? Runtime { get; set; }
+
+    /// <summary>
+    /// TMDB vote average (rating)
+    /// </summary>
+    public double? VoteAverage { get; set; }
+
+    /// <summary>
+    /// Comma-separated list of genres
+    /// </summary>
+    [MaxLength(500)]
+    public string? Genres { get; set; }
+
+    /// <summary>
+    /// IMDB ID
+    /// </summary>
+    [MaxLength(50)]
+    public string? ImdbId { get; set; }
+
     public DateTime AddedAt { get; set; } = DateTime.UtcNow;
 
     /// <summary>

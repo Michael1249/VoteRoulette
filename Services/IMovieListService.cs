@@ -40,7 +40,7 @@ public interface IMovieListService
     /// <summary>
     /// Add a movie from external source (creates movie if it doesn't exist)
     /// </summary>
-    Task<Movie> AddMovieFromExternalAsync(Guid listId, string externalId, string title, string? description = null, string? posterUrl = null, int? releaseYear = null);
+    Task<Movie> AddMovieFromExternalAsync(Guid listId, string externalId, string title, string? description = null, string? posterUrl = null, int? releaseYear = null, string? tagline = null, int? runtime = null, double? voteAverage = null, string? genres = null, string? imdbId = null);
 
     /// <summary>
     /// Remove a movie from a list

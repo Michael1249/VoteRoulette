@@ -247,7 +247,7 @@ namespace MoviePickerApp.Migrations
                     b.HasIndex("ListId", "UserId")
                         .IsUnique();
 
-                    b.ToTable("ListAdmins");
+                    b.ToTable("ListAdmins", (string)null);
                 });
 
             modelBuilder.Entity("MoviePickerApp.Models.Movie", b =>
@@ -271,6 +271,14 @@ namespace MoviePickerApp.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Genres")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ImdbId")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PreviewImageUrl")
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
@@ -278,10 +286,20 @@ namespace MoviePickerApp.Migrations
                     b.Property<int?>("ReleaseYear")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("Runtime")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Tagline")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(255)
                         .HasColumnType("TEXT");
+
+                    b.Property<double?>("VoteAverage")
+                        .HasColumnType("REAL");
 
                     b.HasKey("MovieId");
 
@@ -291,7 +309,7 @@ namespace MoviePickerApp.Migrations
 
                     b.HasIndex("Title");
 
-                    b.ToTable("Movies");
+                    b.ToTable("Movies", (string)null);
                 });
 
             modelBuilder.Entity("MoviePickerApp.Models.MovieList", b =>
@@ -331,7 +349,7 @@ namespace MoviePickerApp.Migrations
 
                     b.HasIndex("Title");
 
-                    b.ToTable("MovieLists");
+                    b.ToTable("MovieLists", (string)null);
                 });
 
             modelBuilder.Entity("MoviePickerApp.Models.MovieListItem", b =>
@@ -361,7 +379,7 @@ namespace MoviePickerApp.Migrations
                     b.HasIndex("MovieListId", "MovieId")
                         .IsUnique();
 
-                    b.ToTable("MovieListItems");
+                    b.ToTable("MovieListItems", (string)null);
                 });
 
             modelBuilder.Entity("MoviePickerApp.Models.RoomParticipant", b =>
@@ -413,7 +431,7 @@ namespace MoviePickerApp.Migrations
 
                     b.HasIndex("RoomId", "IsMaster");
 
-                    b.ToTable("RoomParticipants", t =>
+                    b.ToTable("RoomParticipants", null, t =>
                         {
                             t.HasCheckConstraint("CK_RoomParticipant_VetoPoints", "[VetoPointsRemaining] >= 0");
                         });
@@ -451,7 +469,7 @@ namespace MoviePickerApp.Migrations
 
                     b.HasIndex("WinnerMovieId");
 
-                    b.ToTable("SessionHistory");
+                    b.ToTable("SessionHistory", (string)null);
                 });
 
             modelBuilder.Entity("MoviePickerApp.Models.VetoHistory", b =>
@@ -487,7 +505,7 @@ namespace MoviePickerApp.Migrations
 
                     b.HasIndex("VetoedAt");
 
-                    b.ToTable("VetoHistory");
+                    b.ToTable("VetoHistory", (string)null);
                 });
 
             modelBuilder.Entity("MoviePickerApp.Models.VotingRoom", b =>
@@ -543,7 +561,7 @@ namespace MoviePickerApp.Migrations
 
                     b.HasIndex("IsActive", "LastActivityAt");
 
-                    b.ToTable("VotingRooms");
+                    b.ToTable("VotingRooms", (string)null);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>

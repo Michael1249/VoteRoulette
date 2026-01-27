@@ -60,7 +60,7 @@
                             <div class="movie-poster">
                                 @if (!string.IsNullOrEmpty(movie.PosterUrl))
                                 {
-                                    <img src="https://image.tmdb.org/t/p/w500@(movie.PosterUrl)" alt="@movie.Title" loading="lazy" />
+                                    <img src="@movie.PosterUrl" alt="@movie.Title" loading="lazy" />
                                 }
                                 else
                                 {

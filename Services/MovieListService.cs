@@ -116,7 +116,7 @@ public class MovieListService : IMovieListService
         return true;
     }
 
-    public async Task<Movie> AddMovieFromExternalAsync(Guid listId, string externalId, string title, string? description = null, string? posterUrl = null, int? releaseYear = null)
+    public async Task<Movie> AddMovieFromExternalAsync(Guid listId, string externalId, string title, string? description = null, string? posterUrl = null, int? releaseYear = null, string? tagline = null, int? runtime = null, double? voteAverage = null, string? genres = null, string? imdbId = null)
     {
         // Debug log
         Console.WriteLine($"MovieListService.AddMovieFromExternalAsync: movie='{title}', year={releaseYear}");
@@ -138,11 +138,42 @@ public class MovieListService : IMovieListService
             movie = existingMovie;
             Console.WriteLine($"MovieListService: Found existing movie, current year={movie.ReleaseYear}");
             
-            // Update ReleaseYear if missing (for older movies saved before this field existed)
+            // Update fields if missing (for older movies saved before these fields existed)
+            bool updated = false;
             if (!movie.ReleaseYear.HasValue && releaseYear.HasValue)
             {
                 Console.WriteLine($"MovieListService: Updating year from NULL to {releaseYear}");
                 movie.ReleaseYear = releaseYear;
+                updated = true;
+            }
+            if (string.IsNullOrEmpty(movie.Tagline) && !string.IsNullOrEmpty(tagline))
+            {
+                movie.Tagline = tagline;
+                updated = true;
+            }
+            if (!movie.Runtime.HasValue && runtime.HasValue)
+            {
+                movie.Runtime = runtime;
+                updated = true;
+            }
+            if (!movie.VoteAverage.HasValue && voteAverage.HasValue)
+            {
+                movie.VoteAverage = voteAverage;
+                updated = true;
+            }
+            if (string.IsNullOrEmpty(movie.Genres) && !string.IsNullOrEmpty(genres))
+            {
+                movie.Genres = genres;
+                updated = true;
+            }
+            if (string.IsNullOrEmpty(movie.ImdbId) && !string.IsNullOrEmpty(imdbId))
+            {
+                movie.ImdbId = imdbId;
+                updated = true;
+            }
+            
+            if (updated)
+            {
                 await _context.SaveChangesAsync();
             }
         }
@@ -157,6 +188,11 @@ public class MovieListService : IMovieListService
                 PreviewImageUrl = posterUrl,
                 ExternalMovieId = externalId,
                 ReleaseYear = releaseYear,
+                Tagline = tagline,
+                Runtime = runtime,
+                VoteAverage = voteAverage,
+                Genres = genres,
+                ImdbId = imdbId,
                 AddedAt = DateTime.UtcNow
             };
 

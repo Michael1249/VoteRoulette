@@ -2,6 +2,7 @@
 @using MoviePickerApp.Models
 @using MoviePickerApp.Services
 @inject IMovieListService MovieListService
+@inject IMovieService MovieService
 
 <div class="save-dropdown-overlay" @onclick="Close"></div>
 <div class="save-dropdown" @onclick:stopPropagation="true" style="top: @(PositionY)px; left: @(PositionX)px;">
@@ -142,16 +143,27 @@
             else
             {
                 // Add movie from external source (TMDB)
-                // Debug: Log the year being saved
-                Console.WriteLine($"SaveMovieDropdown: Saving movie '{Movie.Title}' with year: {Movie.ReleaseYear}");
+                // Fetch full details before saving
+                var movieDetails = await MovieService.GetMovieDetailsAsync(Movie.ExternalId);
+                
+                string? genresStr = null;
+                if (movieDetails?.Genres != null && movieDetails.Genres.Any())
+                {
+                    genresStr = string.Join(", ", movieDetails.Genres);
+                }
                 
                 await MovieListService.AddMovieFromExternalAsync(
                     listId, 
                     Movie.ExternalId, 
                     Movie.Title, 
-                    Movie.Description, 
-                    Movie.PosterUrl, 
-                    Movie.ReleaseYear
+                    movieDetails?.Description ?? Movie.Description, 
+                    movieDetails?.PosterUrl ?? Movie.PosterUrl, 
+                    movieDetails?.ReleaseYear ?? Movie.ReleaseYear,
+                    movieDetails?.Tagline,
+                    movieDetails?.Runtime,
+                    movieDetails?.VoteAverage,
+                    genresStr,
+                    movieDetails?.ImdbId
                 );
                 ListsContainingMovie.Add(listId);
             }

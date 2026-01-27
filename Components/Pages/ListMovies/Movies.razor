@@ -5,6 +5,7 @@
 @using MoviePickerApp.Models
 @using MoviePickerApp.Data
 @inject IMovieListService MovieListService
+@inject IMovieService MovieService
 @inject ApplicationDbContext DbContext
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject NavigationManager Navigation
@@ -51,7 +52,7 @@
                     <div class="movies-grid">
                         @foreach (var movie in filteredMovies)
                         {
-                            <div class="movie-card">
+                            <div class="movie-card" @onclick="async () => await ShowMoviePreview(movie)" style="cursor: pointer;">
                                 <div class="movie-poster">
                                     @if (!string.IsNullOrEmpty(movie.PreviewImageUrl))
                                     {
@@ -77,7 +78,7 @@
                                     {
                                         @if (movieToRemove == movie.MovieId)
                                         {
-                                            <div class="remove-confirmation">
+                                            <div class="remove-confirmation" @onclick:stopPropagation="true">
                                                 <button class="btn-confirm-remove" @onclick="() => ConfirmRemoveMovie()" title="Confirm removal">
                                                     ✓
                                                 </button>
@@ -88,7 +89,7 @@
                                         }
                                         else
                                         {
-                                            <button class="btn-remove" @onclick="() => ShowRemoveConfirmation(movie.MovieId)" title="Remove from collection">
+                                            <button class="btn-remove" @onclick="() => ShowRemoveConfirmation(movie.MovieId)" @onclick:stopPropagation="true" title="Remove from collection">
                                                 ×
                                             </button>
                                         }
@@ -114,6 +115,11 @@
     </div>
 </div>
 
+<MoviePreviewModal 
+    IsVisible="@showPreviewModal"
+    Movie="@selectedMovieDetails"
+    OnClose="@CloseMoviePreview" />
+
 @code {
     [Parameter]
     public Guid ListId { get; set; }
@@ -128,6 +134,11 @@
     private string? errorMessage;
     private string? currentUserId;
     private Guid? movieToRemove = null;
+    
+    // Preview modal state
+    private bool showPreviewModal = false;
+    private MovieDetailsDto? selectedMovieDetails = null;
+    private bool isLoadingPreview = false;
 
     protected override async Task OnInitializedAsync()
     {
@@ -253,5 +264,56 @@
 
         // Admin can edit
         return DbContext.ListAdmins.Any(a => a.ListId == ListId && a.UserId == currentUserId);
+    }
+
+    private async Task ShowMoviePreview(Movie movie)
+    {
+        if (isLoadingPreview) return;
+        
+        isLoadingPreview = true;
+        
+        try
+        {
+            // If movie has ExternalMovieId, fetch full details from TMDB
+            if (!string.IsNullOrEmpty(movie.ExternalMovieId))
+            {
+                selectedMovieDetails = await MovieService.GetMovieDetailsAsync(movie.ExternalMovieId);
+            }
+            else
+            {
+                // Fallback: create details from existing movie data
+                selectedMovieDetails = new MovieDetailsDto(
+                    movie.ExternalMovieId ?? "",
+                    movie.Title,
+                    movie.Description,
+                    movie.PreviewImageUrl,
+                    movie.ReleaseYear,
+                    movie.Tagline,
+                    movie.Runtime,
+                    movie.VoteAverage,
+                    movie.Genres?.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(g => g.Trim()).ToList(),
+                    movie.ImdbId
+                );
+            }
+            
+            if (selectedMovieDetails != null)
+            {
+                showPreviewModal = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Failed to load movie details: {ex.Message}");
+        }
+        finally
+        {
+            isLoadingPreview = false;
+        }
+    }
+
+    private void CloseMoviePreview()
+    {
+        showPreviewModal = false;
+        selectedMovieDetails = null;
     }
 }
