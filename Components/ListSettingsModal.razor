@@ -1,0 +1,401 @@
+@using MoviePickerApp.Models
+@using MoviePickerApp.Services
+@using MoviePickerApp.Data
+@inject IMovieListService MovieListService
+@inject ApplicationDbContext DbContext
+
+@if (IsVisible)
+{
+    <div class="modal-overlay" @onclick="Close">
+        <div class="modal-content" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h2>Collection Settings</h2>
+                <button class="btn-close" @onclick="Close">×</button>
+            </div>
+
+            @if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="modal-error">⚠️ @errorMessage</div>
+            }
+
+            <div class="modal-body">
+                <!-- Basic Info Section -->
+                <div class="form-section">
+                    <label class="form-label">Title</label>
+                    <input type="text" 
+                           class="form-input" 
+                           @bind="editTitle" 
+                           maxlength="200" 
+                           placeholder="Collection name" />
+                </div>
+
+                <div class="form-section">
+                    <label class="form-label">Description (optional)</label>
+                    <textarea class="form-textarea" 
+                              @bind="editDescription" 
+                              maxlength="1000" 
+                              rows="3"
+                              placeholder="What's this collection about?"></textarea>
+                </div>
+
+                <!-- Visibility Section -->
+                <div class="form-section">
+                    <label class="form-label">Visibility</label>
+                    <div class="radio-group">
+                        <label class="radio-label">
+                            <input type="radio" 
+                                   name="visibility" 
+                                   checked="@(!editIsPublic)"
+                                   @onchange="() => editIsPublic = false" />
+                            <span>Private - Only you and contributors</span>
+                        </label>
+                        <label class="radio-label">
+                            <input type="radio" 
+                                   name="visibility" 
+                                   checked="@editIsPublic"
+                                   @onchange="() => editIsPublic = true" />
+                            <span>Public - Anyone can use</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Contributors Section -->
+                <div class="form-section">
+                    <label class="form-label">Contributors</label>
+                    <div class="admin-list">
+                        <div class="admin-item">
+                            <span>@ownerDisplayName (@ownerEmail) - owner</span>
+                        </div>
+                        @foreach (var admin in admins)
+                        {
+                            <div class="admin-item">
+                                <span>@admin.DisplayName (@admin.Email)</span>
+                                @if (IsOwner())
+                                {
+                                    <button class="btn-remove-admin" @onclick="() => RemoveAdmin(admin.UserId)">
+                                        Remove
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </div>
+                    
+                    @if (showAddAdmin)
+                    {
+                        <div class="add-admin-form">
+                            <input type="text" 
+                                   class="form-input" 
+                                   @bind="newAdminEmail" 
+                                   placeholder="Enter nickname or email" />
+                            <div style="display: flex; gap: 10px; margin-top: 10px;">
+                                <button class="btn-secondary" @onclick="CancelAddAdmin">Cancel</button>
+                                <button class="btn-primary" @onclick="AddAdmin">Add</button>
+                            </div>
+                        </div>
+                    }
+                    else if (IsOwner())
+                    {
+                        <button class="btn-add-admin" @onclick="() => showAddAdmin = true">
+                            + Add contributor
+                        </button>
+                    }
+                </div>
+
+                <!-- Danger Zone - Only for owner -->
+                @if (IsOwner())
+                {
+                    <div class="form-section danger-zone">
+                        @if (!showDeleteConfirmation)
+                        {
+                            <button class="btn-danger-outline" @onclick="() => showDeleteConfirmation = true">
+                                Delete Collection
+                            </button>
+                        }
+                        else
+                        {
+                            <div class="delete-confirmation">
+                                <p style="margin: 0 0 15px 0;">
+                                    <strong>Are you sure?</strong> This will permanently delete the collection and all its movies. This cannot be undone.
+                                </p>
+                                <div style="display: flex; gap: 10px;">
+                                    <button class="btn-secondary" @onclick="() => showDeleteConfirmation = false">
+                                        Cancel
+                                    </button>
+                                    <button class="btn-danger" @onclick="DeleteList">
+                                        Delete Forever
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="modal-footer">
+                <button class="btn-secondary" @onclick="Close">Cancel</button>
+                <button class="btn-primary" @onclick="SaveChanges" disabled="@isSaving">
+                    @(isSaving ? "Saving..." : "Save Changes")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public bool IsVisible { get; set; }
+
+    [Parameter]
+    public Guid ListId { get; set; }
+
+    [Parameter]
+    public string CurrentUserId { get; set; } = "";
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    [Parameter]
+    public EventCallback OnDeleted { get; set; }
+
+    private string editTitle = "";
+    private string editDescription = "";
+    private bool editIsPublic = true;
+    private string ownerEmail = "";
+    private string ownerDisplayName = "";
+    private List<AdminViewModel> admins = new();
+    private bool showAddAdmin = false;
+    private string newAdminEmail = "";
+    private bool showDeleteConfirmation = false;
+    private bool isSaving = false;
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (IsVisible && ListId != Guid.Empty)
+        {
+            await LoadListData();
+        }
+    }
+
+    private async Task LoadListData()
+    {
+        try
+        {
+            // Reset state when loading new list
+            showDeleteConfirmation = false;
+            showAddAdmin = false;
+            errorMessage = null;
+            
+            var list = await MovieListService.GetByIdAsync(ListId);
+            if (list != null)
+            {
+                editTitle = list.Title;
+                editDescription = list.Description ?? "";
+                editIsPublic = list.IsPublic;
+
+                // Load owner email
+                var owner = DbContext.Users.FirstOrDefault(u => u.Id == list.OwnerId);
+                ownerEmail = owner?.Email ?? "Unknown";
+                ownerDisplayName = owner?.DisplayName ?? "Unknown";
+
+                // Load admins
+                admins = DbContext.ListAdmins
+                    .Where(a => a.ListId == ListId)
+                    .Select(a => new AdminViewModel
+                    {
+                        UserId = a.UserId,
+                        Email = a.User.Email ?? "Unknown",
+                        DisplayName = a.User.DisplayName ?? "Unknown"
+                    })
+                    .ToList();
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Failed to load list data.";
+            Console.WriteLine($"Error loading list: {ex.Message}");
+        }
+    }
+
+    private async Task SaveChanges()
+    {
+        if (string.IsNullOrWhiteSpace(editTitle))
+        {
+            errorMessage = "Title is required.";
+            return;
+        }
+
+        try
+        {
+            isSaving = true;
+            errorMessage = null;
+
+            // Update basic info
+            await MovieListService.UpdateAsync(ListId, editTitle, editDescription);
+
+            // Update visibility
+            var list = await DbContext.MovieLists.FindAsync(ListId);
+            if (list != null)
+            {
+                list.IsPublic = editIsPublic;
+                list.UpdatedAt = DateTime.UtcNow;
+                await DbContext.SaveChangesAsync();
+            }
+
+            await Close();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Failed to save changes.";
+            Console.WriteLine($"Error saving list: {ex.Message}");
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task AddAdmin()
+    {
+        if (string.IsNullOrWhiteSpace(newAdminEmail))
+        {
+            errorMessage = "Please enter a nickname or email address.";
+            return;
+        }
+
+        try
+        {
+            // Search by email or nickname (DisplayName)
+            var user = DbContext.Users.FirstOrDefault(u => 
+                u.Email == newAdminEmail || 
+                u.DisplayName == newAdminEmail);
+            
+            if (user == null)
+            {
+                errorMessage = "User not found with that email or nickname.";
+                return;
+            }
+
+            // Check if already admin
+            var existingAdmin = DbContext.ListAdmins.FirstOrDefault(a => a.ListId == ListId && a.UserId == user.Id);
+            if (existingAdmin != null)
+            {
+                errorMessage = "User is already an admin.";
+                return;
+            }
+
+            var listAdmin = new ListAdmin
+            {
+                ListId = ListId,
+                UserId = user.Id,
+                GrantedBy = CurrentUserId
+            };
+
+            DbContext.ListAdmins.Add(listAdmin);
+            await DbContext.SaveChangesAsync();
+
+            // Reload admins
+            await LoadListData();
+            
+            newAdminEmail = "";
+            showAddAdmin = false;
+            errorMessage = null;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Failed to add admin.";
+            Console.WriteLine($"Error adding admin: {ex.Message}");
+        }
+    }
+
+    private async Task RemoveAdmin(string userId)
+    {
+        try
+        {
+            var admin = DbContext.ListAdmins.FirstOrDefault(a => a.ListId == ListId && a.UserId == userId);
+            if (admin != null)
+            {
+                DbContext.ListAdmins.Remove(admin);
+                await DbContext.SaveChangesAsync();
+                await LoadListData();
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Failed to remove admin.";
+            Console.WriteLine($"Error removing admin: {ex.Message}");
+        }
+    }
+
+    private async Task DeleteList()
+    {
+        try
+        {
+            // Delete associated voting rooms first
+            var rooms = DbContext.VotingRooms
+                .Where(r => r.ListId == ListId)
+                .ToList();
+
+            if (rooms.Any())
+            {
+                DbContext.VotingRooms.RemoveRange(rooms);
+                await DbContext.SaveChangesAsync();
+            }
+
+            var success = await MovieListService.DeleteAsync(ListId);
+            if (success)
+            {
+                await OnDeleted.InvokeAsync();
+            }
+            else
+            {
+                errorMessage = "Failed to delete list.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Failed to delete list.";
+            Console.WriteLine($"Error deleting list: {ex.Message}");
+        }
+    }
+
+    private void CancelAddAdmin()
+    {
+        showAddAdmin = false;
+        newAdminEmail = "";
+        errorMessage = null;
+    }
+
+    private async Task Close()
+    {
+        showDeleteConfirmation = false;
+        showAddAdmin = false;
+        errorMessage = null;
+        await OnClose.InvokeAsync();
+    }
+
+    private bool IsOwner()
+    {
+        if (string.IsNullOrEmpty(CurrentUserId))
+            return false;
+
+        var list = DbContext.MovieLists.FirstOrDefault(l => l.ListId == ListId);
+        return list?.OwnerId == CurrentUserId;
+    }
+
+    private bool CanEdit()
+    {
+        if (IsOwner())
+            return true;
+
+        // Check if user is an admin
+        return DbContext.ListAdmins.Any(a => a.ListId == ListId && a.UserId == CurrentUserId);
+    }
+
+    private class AdminViewModel
+    {
+        public string UserId { get; set; } = "";
+        public string Email { get; set; } = "";
+        public string DisplayName { get; set; } = "";
+    }
+}

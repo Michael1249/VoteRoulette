@@ -1,0 +1,257 @@
+@page "/listmovies/{listId:guid}"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Components.Authorization
+@using MoviePickerApp.Services
+@using MoviePickerApp.Models
+@using MoviePickerApp.Data
+@inject IMovieListService MovieListService
+@inject ApplicationDbContext DbContext
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Navigation
+
+<PageTitle>@listTitle - VoteRoulette</PageTitle>
+
+<div class="browse-container">
+    <div class="browse-header">
+        <div class="header-with-back">
+            <a href="/room/create" class="btn-back">⮜</a>
+            <div class="header-content">
+                <h1>@listTitle</h1>
+                <p>@movieCount movies • @(list?.IsPublic == true ? "Public" : "Private")</p>
+            </div>
+        </div>
+    </div>
+    
+    <div class="search-section">
+        @if (isLoading)
+        {
+            <div class="search-loading">
+                <p>🔍 Loading movies...</p>
+            </div>
+        }
+        else if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="search-error">⚠️ @errorMessage</div>
+        }
+        else if (filteredMovies.Count > 0)
+        {
+            <div class="search-box">
+                <input type="text" 
+                       value="@filterQuery"
+                       @oninput="OnFilterInput"
+                       placeholder="Filter movies..."
+                       class="search-input" />
+            </div>
+            
+            <div class="search-results">
+                <div class="results-header">
+                    <h3>@filteredMovies.Count movie(s)</h3>
+                </div>
+                <div class="search-results-container">
+                    <div class="movies-grid">
+                        @foreach (var movie in filteredMovies)
+                        {
+                            <div class="movie-card">
+                                <div class="movie-poster">
+                                    @if (!string.IsNullOrEmpty(movie.PreviewImageUrl))
+                                    {
+                                        <img src="@movie.PreviewImageUrl" alt="@movie.Title" loading="lazy" />
+                                    }
+                                    else
+                                    {
+                                        <div class="poster-placeholder">🎬</div>
+                                    }
+                                    
+                                    <div class="movie-overlay">
+                                        <div class="movie-title-year">
+                                            <h4>@movie.Title</h4>
+                                            @if (movie.ReleaseYear.HasValue)
+                                            {
+                                                <span class="year">@movie.ReleaseYear</span>
+                                            }
+
+                                        </div>
+                                    </div>
+                                    
+                                    @if (CanEditList())
+                                    {
+                                        @if (movieToRemove == movie.MovieId)
+                                        {
+                                            <div class="remove-confirmation">
+                                                <button class="btn-confirm-remove" @onclick="() => ConfirmRemoveMovie()" title="Confirm removal">
+                                                    ✓
+                                                </button>
+                                                <button class="btn-cancel-remove" @onclick="() => CancelRemoveMovie()" title="Cancel">
+                                                    ×
+                                                </button>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <button class="btn-remove" @onclick="() => ShowRemoveConfirmation(movie.MovieId)" title="Remove from collection">
+                                                ×
+                                            </button>
+                                        }
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="search-prompt">
+                <div style="text-align: center;">
+                    <span style="font-size: 4rem; display: block; margin-bottom: 20px; opacity: 0.4;">📽️</span>
+                    <h2 style="font-size: 1.5rem; margin-bottom: 10px;">No Movies Yet</h2>
+                    <p style="margin-bottom: 24px;">Start adding movies from the Browse page!</p>
+                    <a href="/movies/browse" class="btn-primary">Browse Movies</a>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public Guid ListId { get; set; }
+
+    private MovieList? list;
+    private List<Movie> allMovies = new();
+    private List<Movie> filteredMovies = new();
+    private string listTitle = "Movie List";
+    private int movieCount = 0;
+    private string filterQuery = "";
+    private bool isLoading = true;
+    private string? errorMessage;
+    private string? currentUserId;
+    private Guid? movieToRemove = null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var user = authState.User;
+
+            if (user.Identity?.IsAuthenticated == true)
+            {
+                currentUserId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            }
+
+            // Load list
+            list = await MovieListService.GetByIdAsync(ListId);
+            
+            if (list == null)
+            {
+                errorMessage = "List not found.";
+                return;
+            }
+
+            // Check permissions
+            if (!list.IsPublic && list.OwnerId != currentUserId)
+            {
+                var isAdmin = DbContext.ListAdmins.Any(a => a.ListId == ListId && a.UserId == currentUserId);
+                if (!isAdmin)
+                {
+                    errorMessage = "You don't have permission to view this list.";
+                    return;
+                }
+            }
+
+            listTitle = list.Title;
+            
+            // Load movies
+            allMovies = await MovieListService.GetMoviesInListAsync(ListId);
+            filteredMovies = allMovies;
+            movieCount = allMovies.Count;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Failed to load list. Please try again.";
+            Console.WriteLine($"Error loading list: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OnFilterInput(ChangeEventArgs e)
+    {
+        filterQuery = e.Value?.ToString() ?? "";
+        FilterMovies();
+    }
+
+    private void FilterMovies()
+    {
+        if (string.IsNullOrWhiteSpace(filterQuery))
+        {
+            filteredMovies = allMovies;
+        }
+        else
+        {
+            filteredMovies = allMovies
+                .Where(m => m.Title.Contains(filterQuery, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+    }
+
+    private void ShowRemoveConfirmation(Guid movieId)
+    {
+        movieToRemove = movieId;
+    }
+
+    private void CancelRemoveMovie()
+    {
+        movieToRemove = null;
+    }
+
+    private async Task ConfirmRemoveMovie()
+    {
+        if (movieToRemove.HasValue)
+        {
+            await RemoveMovie(movieToRemove.Value);
+            movieToRemove = null;
+        }
+    }
+
+    private async Task RemoveMovie(Guid movieId)
+    {
+        try
+        {
+            var success = await MovieListService.RemoveMovieAsync(ListId, movieId);
+            
+            if (success)
+            {
+                allMovies = allMovies.Where(m => m.MovieId != movieId).ToList();
+                FilterMovies();
+                movieCount = allMovies.Count;
+            }
+            else
+            {
+                errorMessage = "Failed to remove movie. Please try again.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Failed to remove movie. Please try again.";
+            Console.WriteLine($"Error removing movie: {ex.Message}");
+        }
+    }
+
+    private bool CanEditList()
+    {
+        if (list == null || string.IsNullOrEmpty(currentUserId))
+            return false;
+
+        // Owner can edit
+        if (list.OwnerId == currentUserId)
+            return true;
+
+        // Admin can edit
+        return DbContext.ListAdmins.Any(a => a.ListId == ListId && a.UserId == currentUserId);
+    }
+}

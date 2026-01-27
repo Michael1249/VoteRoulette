@@ -4,17 +4,24 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using MoviePickerApp.Services
 @using MoviePickerApp.Models
+@using MoviePickerApp.Data
 @using System.Timers
 @inject IMovieService MovieService
 @inject IMovieListService MovieListService
 @inject AuthenticationStateProvider AuthenticationStateProvider
+@inject ApplicationDbContext DbContext
 
 <PageTitle>Browse Movies - VoteRoulette</PageTitle>
 
 <div class="browse-container">
     <div class="browse-header">
-        <h1>🎬 Search Movies</h1>
-        <p>Find movies from TMDB and save them to your lists</p>
+        <div class="header-with-back">
+            <a href="/" class="btn-back">⮜</a>
+            <div class="header-content">
+                <h1>🎬 Search Movies</h1>
+                <p>Find movies from TMDB and save them to your collections</p>
+            </div>
+        </div>
     </div>
     
     <!-- TMDB Search Section -->
@@ -70,7 +77,7 @@
                                     </div>
                                 </div>
                                 
-                                <button class="btn-bookmark" @onclick="(e) => ShowSaveDropdown(movie, e)" title="@(isSaved ? "Saved to list" : "Save to list")">
+                                <button class="btn-bookmark" @onclick="(e) => ShowSaveDropdown(movie, e)" title="@(isSaved ? "Saved to collection" : "Save to collection")">
                                     @(isSaved ? "⛊" : "⛉")
                                 </button>
                             </div>
@@ -163,7 +170,30 @@
             if (!string.IsNullOrEmpty(userId))
             {
                 currentUserId = userId;
-                userLists = await MovieListService.GetAllForUserAsync(userId);
+                
+                // Get user's owned lists
+                var ownedLists = await MovieListService.GetAllForUserAsync(userId);
+                
+                // Get lists where user is a contributor
+                var contributorListIds = DbContext.ListAdmins
+                    .Where(a => a.UserId == userId)
+                    .Select(a => a.ListId)
+                    .ToList();
+                
+                var contributorLists = DbContext.MovieLists
+                    .Where(l => contributorListIds.Contains(l.ListId))
+                    .ToList();
+                
+                // Combine owned and contributor lists
+                userLists = ownedLists.ToList();
+                foreach (var list in contributorLists)
+                {
+                    if (!userLists.Any(l => l.ListId == list.ListId))
+                    {
+                        userLists.Add(list);
+                    }
+                }
+                
                 await LoadSavedMovieIds();
             }
         }

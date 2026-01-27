@@ -118,6 +118,9 @@ public class MovieListService : IMovieListService
 
     public async Task<Movie> AddMovieFromExternalAsync(Guid listId, string externalId, string title, string? description = null, string? posterUrl = null, int? releaseYear = null)
     {
+        // Debug log
+        Console.WriteLine($"MovieListService.AddMovieFromExternalAsync: movie='{title}', year={releaseYear}");
+        
         // Check if list exists
         var list = await _context.MovieLists.FindAsync(listId);
         if (list == null)
@@ -133,9 +136,19 @@ public class MovieListService : IMovieListService
         if (existingMovie != null)
         {
             movie = existingMovie;
+            Console.WriteLine($"MovieListService: Found existing movie, current year={movie.ReleaseYear}");
+            
+            // Update ReleaseYear if missing (for older movies saved before this field existed)
+            if (!movie.ReleaseYear.HasValue && releaseYear.HasValue)
+            {
+                Console.WriteLine($"MovieListService: Updating year from NULL to {releaseYear}");
+                movie.ReleaseYear = releaseYear;
+                await _context.SaveChangesAsync();
+            }
         }
         else
         {
+            Console.WriteLine($"MovieListService: Creating new movie with year={releaseYear}");
             // Create new movie
             movie = new Movie
             {
@@ -143,6 +156,7 @@ public class MovieListService : IMovieListService
                 Description = description,
                 PreviewImageUrl = posterUrl,
                 ExternalMovieId = externalId,
+                ReleaseYear = releaseYear,
                 AddedAt = DateTime.UtcNow
             };
 

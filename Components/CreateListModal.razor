@@ -6,7 +6,7 @@
 <div class="modal-overlay" @onclick="Close">
     <div class="modal-container" @onclick:stopPropagation="true">
         <div class="modal-header">
-            <h3>➕ Create New List</h3>
+            <h3>➕ Create New Collection</h3>
         </div>
         
         <div class="modal-body">
@@ -21,7 +21,7 @@
             <div class="form-group">
                 <label for="description">Description (optional)</label>
                 <InputTextArea id="description" @bind-Value="formModel.Description" class="form-textarea" 
-                               placeholder="Add a description for your list..." rows="3" />
+                               placeholder="Add a description for your collection..." rows="3" />
                 <ValidationMessage For="@(() => formModel.Description)" class="validation-error" />
             </div>
             
@@ -43,7 +43,7 @@
                     }
                     else
                     {
-                        <span>Create List</span>
+                        <span>Create Collection</span>
                     }
                 </button>
             </div>

@@ -8,6 +8,55 @@
     box-sizing: border-box;
 }
 
+.header-with-back {
+    position: relative;
+}
+
+.btn-back {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 60px;
+    height: 60px;
+    background: transparent;
+    border: none;
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 2.5rem;
+    text-decoration: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    line-height: 1;
+    z-index: 10;
+}
+
+.btn-back:hover {
+    color: rgba(255, 255, 255, 1);
+    transform: translateY(-50%) scale(1.15);
+    text-shadow: 0 4px 12px rgba(0, 0, 0, 0.7);
+}
+
+.header-content {
+    text-align: center;
+    width: 100%;
+}
+
+.header-content h1 {
+    margin: 0 0 10px 0;
+    font-size: 2.5rem;
+    font-weight: 700;
+}
+
+.header-content p {
+    margin: 0;
+    font-size: 1.1rem;
+    color: rgba(255, 255, 255, 0.8);
+}
+
 .browse-header {
     text-align: center;
     margin-bottom: 20px;

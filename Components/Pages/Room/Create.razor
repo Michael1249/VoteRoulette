@@ -1,12 +1,372 @@
 @page "/room/create"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Components.Authorization
+@using MoviePickerApp.Services
+@using MoviePickerApp.Models
+@using MoviePickerApp.Data
+@using MoviePickerApp.Components
+@inject IMovieListService MovieListService
+@inject ApplicationDbContext DbContext
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Navigation
 
 <PageTitle>Create Room - VoteRoulette</PageTitle>
 
-<div class="under-construction">
-    <div class="construction-card">
-        <span class="construction-icon">🚧</span>
-        <h1>Under Construction</h1>
-        <p>Create Room feature is coming soon!</p>
-        <a href="/" class="btn-back">← Back to Home</a>
+<div class="browse-container">
+    <div class="browse-header">
+        <div class="header-with-back">
+            <a href="/" class="btn-back">⮜</a>
+            <div class="header-content">
+                <h1>🎬 Create Voting Room</h1>
+                <p>Choose a collection to start voting</p>
+            </div>
+        </div>
+    </div>
+    
+    <div class="search-section">
+        @if (myLists.Any() || publicLists.Any())
+        {
+            <div class="search-results">
+                <div class="search-results-container">
+                    <!-- My Lists Section -->
+                    @if (myLists.Any())
+                    {
+                        <div class="results-header">
+                            <h3>My Collections</h3>
+                        </div>
+                        <div class="movies-grid">
+                            @foreach (var list in myLists)
+                            {
+                                <div class="movie-card" @onclick="() => CreateRoom(list.Id)">
+                                    <div class="movie-poster">
+                                        @if (!string.IsNullOrEmpty(list.PosterUrl))
+                                        {
+                                            <img src="@list.PosterUrl" alt="@list.Name" loading="lazy" />
+                                        }
+                                        else
+                                        {
+                                            <div class="poster-placeholder">🎬</div>
+                                        }
+                                        
+                                        <div class="movie-overlay">
+                                            <div class="movie-title-year">
+                                                <h4>@list.Name</h4>
+                                                <span class="year">@list.MovieCount movies</span>
+                                            </div>
+                                        </div>
+                                        
+                                        <!-- Action Icons -->
+                                        <div class="list-actions">
+                                            <button class="btn-list-action" 
+                                                    @onclick:stopPropagation="true" 
+                                                    @onclick="() => ViewListMovies(list.Id)" 
+                                                    title="View movies">
+                                                👁
+                                            </button>
+                                            @if (CanEditList(list.Id))
+                                            {
+                                                <button class="btn-list-action" 
+                                                        @onclick:stopPropagation="true" 
+                                                        @onclick="() => ShowListSettings(list.Id)" 
+                                                        title="List settings">
+                                                    ✎
+                                                </button>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    <!-- Public Lists Section -->
+                    @if (publicLists.Any())
+                    {
+                        <div class="results-header" style="margin-top: @(myLists.Any() ? "40px" : "0");">
+                            <h3>Public Collections</h3>
+                        </div>
+                        <div class="movies-grid">
+                            @foreach (var list in publicLists)
+                            {
+                                <div class="movie-card" @onclick="() => CreateRoom(list.Id)">
+                                    <div class="movie-poster">
+                                        @if (!string.IsNullOrEmpty(list.PosterUrl))
+                                        {
+                                            <img src="@list.PosterUrl" alt="@list.Name" loading="lazy" />
+                                        }
+                                        else
+                                        {
+                                            <div class="poster-placeholder">🎬</div>
+                                        }
+                                        
+                                        <div class="movie-overlay">
+                                            <div class="movie-title-year">
+                                                <h4>@list.Name</h4>
+                                                <span class="year">@list.MovieCount movies</span>
+                                            </div>
+                                        </div>
+                                        
+                                        <!-- Action Icons (view only for public lists) -->
+                                        <div class="list-actions">
+                                            <button class="btn-list-action" 
+                                                    @onclick:stopPropagation="true" 
+                                                    @onclick="() => ViewListMovies(list.Id)" 
+                                                    title="View movies">
+                                                👁
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="search-prompt">
+                <div style="text-align: center;">
+                    <span style="font-size: 4rem; display: block; margin-bottom: 20px; opacity: 0.4;">📽️</span>
+                    <h2 style="font-size: 1.5rem; margin-bottom: 10px;">No Lists Yet</h2>
+                    <p style="margin-bottom: 24px;">Start by browsing movies and saving them to lists!</p>
+                    <a href="/movies/browse" class="btn-primary">Browse Movies</a>
+                </div>
+            </div>
+        }
     </div>
 </div>
+
+<!-- Settings Modal -->
+<ListSettingsModal IsVisible="@showSettingsModal" 
+                   ListId="@selectedListId" 
+                   CurrentUserId="@(currentUserId ?? "")"
+                   OnClose="@CloseSettingsModal"
+                   OnDeleted="@HandleListDeleted" />
+
+@code {
+    private List<ListViewModel> myLists = new();
+    private List<ListViewModel> publicLists = new();
+    private bool isLoading = true;
+    private string? errorMessage;
+    private string? currentUserId;
+    private bool showSettingsModal = false;
+    private Guid selectedListId = Guid.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var user = authState.User;
+
+            // Clear existing lists to prevent duplication
+            myLists.Clear();
+            publicLists.Clear();
+
+            if (user.Identity?.IsAuthenticated == true)
+            {
+                var userId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+                currentUserId = userId;
+                
+                if (!string.IsNullOrEmpty(userId))
+                {
+                    // Get user's owned lists
+                    var userLists = await MovieListService.GetAllForUserAsync(userId);
+                    
+                    // Get lists where user is an admin
+                    var adminListIds = DbContext.ListAdmins
+                        .Where(a => a.UserId == userId)
+                        .Select(a => a.ListId)
+                        .ToList();
+                    
+                    var adminLists = DbContext.MovieLists
+                        .Where(l => adminListIds.Contains(l.ListId))
+                        .ToList();
+                    
+                    // Combine owned and admin lists
+                    var allMyLists = userLists.ToList();
+                    foreach (var adminList in adminLists)
+                    {
+                        if (!allMyLists.Any(l => l.ListId == adminList.ListId))
+                        {
+                            allMyLists.Add(adminList);
+                        }
+                    }
+                    
+                    // Convert to view models with movie count and poster
+                    foreach (var list in allMyLists)
+                    {
+                        var movies = await MovieListService.GetMoviesInListAsync(list.ListId);
+                        var firstMovie = movies.FirstOrDefault();
+                        
+                        myLists.Add(new ListViewModel
+                        {
+                            Id = list.ListId,
+                            Name = list.Title,
+                            MovieCount = movies.Count,
+                            PosterUrl = firstMovie?.PreviewImageUrl
+                        });
+                    }
+
+                    // Get public lists from other users (excluding owned and admin lists)
+                    var myListIds = allMyLists.Select(l => l.ListId).ToList();
+                    var allPublicLists = DbContext.MovieLists
+                        .Where(l => l.IsPublic && !myListIds.Contains(l.ListId))
+                        .OrderByDescending(l => l.CreatedAt)
+                        .Take(10)
+                        .ToList();
+
+                    foreach (var list in allPublicLists)
+                    {
+                        var movies = await MovieListService.GetMoviesInListAsync(list.ListId);
+                        var firstMovie = movies.FirstOrDefault();
+                        
+                        publicLists.Add(new ListViewModel
+                        {
+                            Id = list.ListId,
+                            Name = list.Title,
+                            MovieCount = movies.Count,
+                            PosterUrl = firstMovie?.PreviewImageUrl
+                        });
+                    }
+                }
+            }
+            else
+            {
+                // Guest user - show only public lists
+                var allPublicLists = DbContext.MovieLists
+                    .Where(l => l.IsPublic)
+                    .OrderByDescending(l => l.CreatedAt)
+                    .Take(10)
+                    .ToList();
+
+                foreach (var list in allPublicLists)
+                {
+                    var movies = await MovieListService.GetMoviesInListAsync(list.ListId);
+                    var firstMovie = movies.FirstOrDefault();
+                    
+                    publicLists.Add(new ListViewModel
+                    {
+                        Id = list.ListId,
+                        Name = list.Title,
+                        MovieCount = movies.Count,
+                        PosterUrl = firstMovie?.PreviewImageUrl
+                    });
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Failed to load lists. Please try again.";
+            Console.WriteLine($"Error loading lists: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task CreateRoom(Guid listId)
+    {
+        try
+        {
+            // Generate unique room code
+            var roomCode = GenerateRoomCode();
+            
+            // Create voting room
+            var votingRoom = new VotingRoom
+            {
+                RoomCode = roomCode,
+                ListId = listId,
+                RoomState = "lobby",
+                CreatedAt = DateTime.UtcNow,
+                LastActivityAt = DateTime.UtcNow
+            };
+
+            DbContext.VotingRooms.Add(votingRoom);
+            await DbContext.SaveChangesAsync();
+
+            // Navigate to the room
+            Navigation.NavigateTo($"/room/{roomCode}");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Failed to create room. Please try again.";
+            Console.WriteLine($"Error creating room: {ex.Message}");
+        }
+    }
+
+    private void ViewListMovies(Guid listId)
+    {
+        Navigation.NavigateTo($"/listmovies/{listId}");
+    }
+
+    private void ShowListSettings(Guid listId)
+    {
+        selectedListId = listId;
+        showSettingsModal = true;
+    }
+
+    private async Task CloseSettingsModal()
+    {
+        showSettingsModal = false;
+        selectedListId = Guid.Empty;
+        
+        // Reload lists in case settings changed
+        await OnInitializedAsync();
+    }
+
+    private async Task HandleListDeleted()
+    {
+        showSettingsModal = false;
+        selectedListId = Guid.Empty;
+        
+        // Reload lists after deletion
+        await OnInitializedAsync();
+    }
+
+    private bool CanEditList(Guid listId)
+    {
+        if (string.IsNullOrEmpty(currentUserId))
+            return false;
+
+        var list = DbContext.MovieLists.FirstOrDefault(l => l.ListId == listId);
+        if (list == null)
+            return false;
+
+        // Owner can edit
+        if (list.OwnerId == currentUserId)
+            return true;
+
+        // Admin can edit
+        return DbContext.ListAdmins.Any(a => a.ListId == listId && a.UserId == currentUserId);
+    }
+
+    private string GenerateRoomCode()
+    {
+        // Generate a short, unique room code (6 characters)
+        const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // Removed ambiguous chars
+        var random = new Random();
+        var code = new string(Enumerable.Repeat(chars, 6)
+            .Select(s => s[random.Next(s.Length)]).ToArray());
+        
+        // Check if code already exists
+        while (DbContext.VotingRooms.Any(r => r.RoomCode == code))
+        {
+            code = new string(Enumerable.Repeat(chars, 6)
+                .Select(s => s[random.Next(s.Length)]).ToArray());
+        }
+        
+        return code;
+    }
+
+    private class ListViewModel
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; } = "";
+        public int MovieCount { get; set; }
+        public string? PosterUrl { get; set; }
+    }
+}
+

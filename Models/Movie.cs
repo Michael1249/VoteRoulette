@@ -21,6 +21,11 @@ public class Movie
     public string? PreviewImageUrl { get; set; }
 
     /// <summary>
+    /// Release year of the movie
+    /// </summary>
+    public int? ReleaseYear { get; set; }
+
+    /// <summary>
     /// External movie ID for future API integration (TMDB/IMDB)
     /// </summary>
     [MaxLength(100)]

@@ -6,14 +6,14 @@
 <div class="save-dropdown-overlay" @onclick="Close"></div>
 <div class="save-dropdown" @onclick:stopPropagation="true" style="top: @(PositionY)px; left: @(PositionX)px;">
     <div class="dropdown-header">
-        <h4>📑 Save to List</h4>
+        <h4>📑 Save to Collection</h4>
         <button class="btn-close" @onclick="Close">&times;</button>
     </div>
     
     @if (!IsAuthenticated)
     {
         <div class="dropdown-guest-prompt">
-            <p>🔒 Login to save movies to your lists</p>
+            <p>🔒 Login to save movies to your collections</p>
             <a href="/Account/Login" class="btn-guest-login">Login</a>
             <a href="/Account/Register" class="btn-guest-register">Register</a>
         </div>
@@ -142,6 +142,9 @@
             else
             {
                 // Add movie from external source (TMDB)
+                // Debug: Log the year being saved
+                Console.WriteLine($"SaveMovieDropdown: Saving movie '{Movie.Title}' with year: {Movie.ReleaseYear}");
+                
                 await MovieListService.AddMovieFromExternalAsync(
                     listId, 
                     Movie.ExternalId, 
