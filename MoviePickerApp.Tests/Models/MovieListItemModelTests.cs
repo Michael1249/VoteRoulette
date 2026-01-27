@@ -202,14 +202,15 @@ public class MovieListItemModelTests
         context.MovieListItems.Add(movieListItem);
         await context.SaveChangesAsync();
 
-        var itemId = movieListItem.MovieListItemId;
+        var movieId = movie.MovieId;
 
-        // Act - Delete the movie
-        context.Movies.Remove(movie);
+        // Act - Delete the movie list item (link removal)
+        context.MovieListItems.Remove(movieListItem);
         await context.SaveChangesAsync();
 
-        // Assert - MovieListItem should also be deleted
-        var deletedItem = await context.MovieListItems.FirstOrDefaultAsync(mli => mli.MovieListItemId == itemId);
-        Assert.Null(deletedItem);
+        // Assert - Movie is preserved in database (never deleted)
+        var preservedMovie = await context.Movies.FirstOrDefaultAsync(m => m.MovieId == movieId);
+        Assert.NotNull(preservedMovie);
+        Assert.Equal("Test Movie", preservedMovie.Title);
     }
 }

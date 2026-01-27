@@ -429,6 +429,8 @@ public class RoomService : IRoomService
 
         await LogActionAsync(roomId, "CountdownCompleted", null, new
         {
+            MovieId = currentCandidate?.MovieId,
+            MovieTitle = currentCandidate?.Title,
             IsWinner = isWinner,
             ActiveVetoes = activeVetoCount
         });

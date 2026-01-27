@@ -70,7 +70,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         {
             entity.HasKey(e => e.MovieId);
             entity.HasIndex(e => e.Title);
-            entity.HasIndex(e => e.ExternalMovieId);
+            entity.HasIndex(e => e.ExternalMovieId).IsUnique(); // Prevent duplicate TMDB movies
 
             entity.HasOne(e => e.AddedBy)
                 .WithMany(u => u.AddedMovies)
@@ -89,12 +89,12 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasOne(e => e.MovieList)
                 .WithMany(l => l.MovieListItems)
                 .HasForeignKey(e => e.MovieListId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .OnDelete(DeleteBehavior.Cascade); // Deleting list removes all its items
 
             entity.HasOne(e => e.Movie)
                 .WithMany(m => m.MovieListItems)
                 .HasForeignKey(e => e.MovieId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .OnDelete(DeleteBehavior.Restrict); // NEVER delete movies from DB when removing from lists
         });
 
         // VotingRoom configuration
