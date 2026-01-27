@@ -51,8 +51,8 @@ public class PageNavigationTests : IClassFixture<CustomWebApplicationFactory>
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var content = await response.Content.ReadAsStringAsync();
-        content.Should().Contain("Under Construction");
-        content.Should().Contain("Create Room");
+        content.Should().Contain("Create Voting Room");
+        content.Should().Contain("Choose a collection to start voting");
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public class PageNavigationTests : IClassFixture<CustomWebApplicationFactory>
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var content = await response.Content.ReadAsStringAsync();
         content.Should().Contain("Search Movies");
-        content.Should().Contain("Find movies from TMDB and save them to your lists");
+        content.Should().Contain("Find movies from TMDB and save them to your collections");
     }
 
     [Fact]

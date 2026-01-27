@@ -3,6 +3,8 @@ using Microsoft.Extensions.DependencyInjection;
 using MoviePickerApp.Components.Pages.Movies;
 using MoviePickerApp.Models;
 using MoviePickerApp.Services;
+using MoviePickerApp.Data;
+using Microsoft.EntityFrameworkCore;
 using Moq;
 using Xunit;
 using Bunit.TestDoubles;
@@ -22,6 +24,10 @@ public class BrowseComponentTests : TestContext
         // Register mock services
         Services.AddSingleton(_mockMovieService.Object);
         Services.AddSingleton(_mockMovieListService.Object);
+        
+        // Add in-memory database for tests
+        Services.AddDbContext<ApplicationDbContext>(options =>
+            options.UseInMemoryDatabase("TestDb_" + Guid.NewGuid().ToString()));
         
         // Add authentication test services
         var authContext = this.AddTestAuthorization();
