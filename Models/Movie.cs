@@ -70,5 +70,6 @@ public class Movie
     // Navigation properties
     public virtual ApplicationUser? AddedBy { get; set; }
     public virtual ICollection<MovieListItem> MovieListItems { get; set; } = new List<MovieListItem>();
-    public virtual ICollection<VetoHistory> VetoHistory { get; set; } = new List<VetoHistory>();
+    public virtual ICollection<CastedVeto> CastedVetos { get; set; } = new List<CastedVeto>();
+    public virtual ICollection<RoomAction> RoomActions { get; set; } = new List<RoomAction>();
 }

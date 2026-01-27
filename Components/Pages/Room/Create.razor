@@ -278,10 +278,7 @@
             var votingRoom = new VotingRoom
             {
                 RoomCode = roomCode,
-                ListId = listId,
-                RoomState = "lobby",
-                CreatedAt = DateTime.UtcNow,
-                LastActivityAt = DateTime.UtcNow
+                ListId = listId
             };
 
             DbContext.VotingRooms.Add(votingRoom);

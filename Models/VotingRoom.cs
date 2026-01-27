@@ -3,8 +3,7 @@ using System.ComponentModel.DataAnnotations;
 namespace MoviePickerApp.Models;
 
 /// <summary>
-/// Active voting session with state machine
-/// States: lobby → wheel_spinning → assessing → countdown → concluded
+/// Persistent voting room tied to a movie list (one room per list)
 /// </summary>
 public class VotingRoom
 {
@@ -12,53 +11,35 @@ public class VotingRoom
     public Guid RoomId { get; set; } = Guid.NewGuid();
 
     /// <summary>
-    /// Short hash-based code for room URL
+    /// The movie list this room is permanently tied to (one-to-one)
     /// </summary>
-    [Required]
-    [MaxLength(20)]
-    public required string RoomCode { get; set; }
-
     public Guid ListId { get; set; }
 
+    /// <summary>
+    /// 6-character room code for joining (ABCDEF format)
+    /// </summary>
+    [Required]
+    [MaxLength(6)]
+    public required string RoomCode { get; set; }
+
+    /// <summary>
+    /// When the room was created
+    /// </summary>
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>
+    /// Last activity timestamp
+    /// </summary>
     public DateTime LastActivityAt { get; set; } = DateTime.UtcNow;
 
     /// <summary>
-    /// Current state: lobby, wheel_spinning, assessing, countdown, concluded
-    /// </summary>
-    [Required]
-    [MaxLength(50)]
-    public string RoomState { get; set; } = "lobby";
-
-    /// <summary>
-    /// Currently selected or winning movie
-    /// </summary>
-    public Guid? SelectedMovieId { get; set; }
-
-    /// <summary>
-    /// When countdown phase started
-    /// </summary>
-    public DateTime? CountdownStartedAt { get; set; }
-
-    /// <summary>
-    /// How long countdown lasts (in seconds)
-    /// </summary>
-    public int CountdownDurationSeconds { get; set; } = 30;
-
-    /// <summary>
-    /// Default veto points per user (master can change)
-    /// </summary>
-    public int VetoPointsPerUser { get; set; } = 3;
-
-    /// <summary>
-    /// Room is active (false after 24h inactivity)
+    /// Whether the room is currently active (inactive rooms can be reactivated)
     /// </summary>
     public bool IsActive { get; set; } = true;
 
     // Navigation properties
     public virtual MovieList List { get; set; } = null!;
-    public virtual Movie? SelectedMovie { get; set; }
     public virtual ICollection<RoomParticipant> Participants { get; set; } = new List<RoomParticipant>();
-    public virtual ICollection<VetoHistory> VetoHistory { get; set; } = new List<VetoHistory>();
-    public virtual ICollection<SessionHistory> SessionHistory { get; set; } = new List<SessionHistory>();
+    public virtual ICollection<CastedVeto> CastedVetos { get; set; } = new List<CastedVeto>();
+    public virtual ICollection<RoomAction> RoomActions { get; set; } = new List<RoomAction>();
 }

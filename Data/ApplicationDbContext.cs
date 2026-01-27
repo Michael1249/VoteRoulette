@@ -21,8 +21,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<MovieListItem> MovieListItems { get; set; } = null!;
     public DbSet<VotingRoom> VotingRooms { get; set; } = null!;
     public DbSet<RoomParticipant> RoomParticipants { get; set; } = null!;
-    public DbSet<VetoHistory> VetoHistory { get; set; } = null!;
-    public DbSet<SessionHistory> SessionHistory { get; set; } = null!;
+    public DbSet<CastedVeto> CastedVetos { get; set; } = null!;
+    public DbSet<RoomAction> RoomActions { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -102,19 +102,14 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         {
             entity.HasKey(e => e.RoomId);
             entity.HasIndex(e => e.RoomCode).IsUnique();
-            entity.HasIndex(e => e.ListId);
+            entity.HasIndex(e => e.ListId).IsUnique(); // One-to-one with MovieList
             entity.HasIndex(e => e.LastActivityAt);
             entity.HasIndex(e => new { e.IsActive, e.LastActivityAt });
 
             entity.HasOne(e => e.List)
-                .WithMany(l => l.VotingRooms)
-                .HasForeignKey(e => e.ListId)
-                .OnDelete(DeleteBehavior.Cascade); // Force delete even if room active
-
-            entity.HasOne(e => e.SelectedMovie)
-                .WithMany()
-                .HasForeignKey(e => e.SelectedMovieId)
-                .OnDelete(DeleteBehavior.SetNull);
+                .WithOne(l => l.VotingRoom)
+                .HasForeignKey<VotingRoom>(e => e.ListId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         // RoomParticipant configuration
@@ -125,7 +120,6 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasIndex(e => e.UserId);
             entity.HasIndex(e => new { e.RoomId, e.IsMaster });
             entity.HasIndex(e => new { e.RoomId, e.IsConnected });
-            entity.HasIndex(e => e.ConnectionId);
 
             // CHECK constraint for veto points
             entity.ToTable(t => t.HasCheckConstraint("CK_RoomParticipant_VetoPoints", "[VetoPointsRemaining] >= 0"));
@@ -138,49 +132,63 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasOne(e => e.User)
                 .WithMany()
                 .HasForeignKey(e => e.UserId)
-                .OnDelete(DeleteBehavior.SetNull); // Guests have null UserId
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
-        // VetoHistory configuration
-        modelBuilder.Entity<VetoHistory>(entity =>
+        // CastedVeto configuration
+        modelBuilder.Entity<CastedVeto>(entity =>
         {
             entity.HasKey(e => e.VetoId);
             entity.HasIndex(e => e.RoomId);
             entity.HasIndex(e => e.ParticipantId);
+            entity.HasIndex(e => e.MovieId);
             entity.HasIndex(e => e.VetoedAt);
+            entity.HasIndex(e => new { e.MovieId, e.IsActive });
 
             entity.HasOne(e => e.Room)
-                .WithMany(r => r.VetoHistory)
+                .WithMany(r => r.CastedVetos)
                 .HasForeignKey(e => e.RoomId)
                 .OnDelete(DeleteBehavior.Cascade);
 
             entity.HasOne(e => e.Participant)
-                .WithMany(p => p.VetoHistory)
+                .WithMany(p => p.CastedVetos)
                 .HasForeignKey(e => e.ParticipantId)
-                .OnDelete(DeleteBehavior.Restrict); // Keep history even if participant leaves
+                .OnDelete(DeleteBehavior.Restrict);
 
             entity.HasOne(e => e.Movie)
-                .WithMany(m => m.VetoHistory)
+                .WithMany(m => m.CastedVetos)
                 .HasForeignKey(e => e.MovieId)
-                .OnDelete(DeleteBehavior.Restrict); // Keep history even if movie deleted
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
-        // SessionHistory configuration
-        modelBuilder.Entity<SessionHistory>(entity =>
+        // RoomAction configuration
+        modelBuilder.Entity<RoomAction>(entity =>
         {
-            entity.HasKey(e => e.HistoryId);
+            entity.HasKey(e => e.ActionId);
             entity.HasIndex(e => e.RoomId);
-            entity.HasIndex(e => e.ConcludedAt);
+            entity.HasIndex(e => e.InitiatedBy);
+            entity.HasIndex(e => e.OccurredAt);
+            entity.HasIndex(e => new { e.RoomId, e.ActionType });
 
             entity.HasOne(e => e.Room)
-                .WithMany(r => r.SessionHistory)
+                .WithMany(r => r.RoomActions)
                 .HasForeignKey(e => e.RoomId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            entity.HasOne(e => e.WinnerMovie)
+            entity.HasOne(e => e.Initiator)
+                .WithMany(p => p.InitiatedActions)
+                .HasForeignKey(e => e.InitiatedBy)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(e => e.TargetMovie)
+                .WithMany(m => m.RoomActions)
+                .HasForeignKey(e => e.TargetMovieId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(e => e.TargetParticipant)
                 .WithMany()
-                .HasForeignKey(e => e.WinnerMovieId)
-                .OnDelete(DeleteBehavior.Restrict); // Keep history even if movie deleted
+                .HasForeignKey(e => e.TargetParticipantId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

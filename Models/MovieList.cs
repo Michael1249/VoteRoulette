@@ -36,5 +36,5 @@ public class MovieList
     public virtual ApplicationUser Owner { get; set; } = null!;
     public virtual ICollection<ListAdmin> Admins { get; set; } = new List<ListAdmin>();
     public virtual ICollection<MovieListItem> MovieListItems { get; set; } = new List<MovieListItem>();
-    public virtual ICollection<VotingRoom> VotingRooms { get; set; } = new List<VotingRoom>();
+    public virtual VotingRoom? VotingRoom { get; set; } // One-to-one relationship
 }

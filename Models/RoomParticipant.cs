@@ -3,7 +3,7 @@ using System.ComponentModel.DataAnnotations;
 namespace MoviePickerApp.Models;
 
 /// <summary>
-/// Participant in a voting room (registered user or guest)
+/// Participant in a voting room (master or regular)
 /// </summary>
 public class RoomParticipant
 {
@@ -13,44 +13,46 @@ public class RoomParticipant
     public Guid RoomId { get; set; }
 
     /// <summary>
-    /// Registered user ID (null for guests)
+    /// Optional user ID for registered users (null for guests)
     /// </summary>
     [MaxLength(450)]
     public string? UserId { get; set; }
 
     /// <summary>
-    /// Display name shown in room (snapshot at join time)
+    /// Display name in the room
     /// </summary>
     [Required]
-    [MaxLength(100)]
+    [MaxLength(50)]
     public required string DisplayName { get; set; }
 
     /// <summary>
-    /// Is this participant the room master?
+    /// Whether this participant is the room master
     /// </summary>
     public bool IsMaster { get; set; } = false;
 
     /// <summary>
-    /// Remaining veto points for this participant
+    /// Current veto points available
     /// </summary>
     public int VetoPointsRemaining { get; set; } = 3;
 
-    public DateTime JoinedAt { get; set; } = DateTime.UtcNow;
-    public DateTime LastSeenAt { get; set; } = DateTime.UtcNow;
-
     /// <summary>
-    /// SignalR connection ID
+    /// When the participant joined
     /// </summary>
-    [MaxLength(100)]
-    public string? ConnectionId { get; set; }
+    public DateTime JoinedAt { get; set; } = DateTime.UtcNow;
 
     /// <summary>
-    /// Is participant currently connected?
+    /// Last activity timestamp
+    /// </summary>
+    public DateTime LastActivityAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>
+    /// Whether the participant is currently connected
     /// </summary>
     public bool IsConnected { get; set; } = true;
 
     // Navigation properties
     public virtual VotingRoom Room { get; set; } = null!;
     public virtual ApplicationUser? User { get; set; }
-    public virtual ICollection<VetoHistory> VetoHistory { get; set; } = new List<VetoHistory>();
+    public virtual ICollection<CastedVeto> CastedVetos { get; set; } = new List<CastedVeto>();
+    public virtual ICollection<RoomAction> InitiatedActions { get; set; } = new List<RoomAction>();
 }
