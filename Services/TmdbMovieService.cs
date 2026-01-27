@@ -60,6 +60,50 @@ public class TmdbMovieService : IMovieService
         }
     }
 
+    public async Task<MovieDetailsDto?> GetMovieDetailsAsync(string externalId)
+    {
+        if (string.IsNullOrWhiteSpace(externalId))
+        {
+            return null;
+        }
+
+        try
+        {
+            var url = $"{BaseUrl}/movie/{externalId}?api_key={_apiKey}";
+            var response = await _httpClient.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+
+            var json = await response.Content.ReadAsStringAsync();
+            var movie = JsonSerializer.Deserialize<TmdbMovieDetails>(json, new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            });
+
+            if (movie == null)
+            {
+                return null;
+            }
+
+            return new MovieDetailsDto(
+                movie.Id.ToString(),
+                movie.Title,
+                movie.Overview,
+                movie.PosterPath != null ? $"https://image.tmdb.org/t/p/w500{movie.PosterPath}" : null,
+                ParseYear(movie.ReleaseDate),
+                movie.Tagline,
+                movie.Runtime,
+                movie.VoteAverage,
+                movie.Genres?.Select(g => g.Name).ToList(),
+                movie.ImdbId
+            );
+        }
+        catch
+        {
+            // Log error in production
+            return null;
+        }
+    }
+
     private static int? ParseYear(string? releaseDate)
     {
         if (string.IsNullOrWhiteSpace(releaseDate) || releaseDate.Length < 4)
@@ -87,5 +131,34 @@ public class TmdbMovieService : IMovieService
         
         [JsonPropertyName("release_date")]
         public string? ReleaseDate { get; set; }
+    }
+
+    private class TmdbMovieDetails
+    {
+        public int Id { get; set; }
+        public string Title { get; set; } = "";
+        public string? Overview { get; set; }
+        public string? Tagline { get; set; }
+        public int? Runtime { get; set; }
+        
+        [JsonPropertyName("poster_path")]
+        public string? PosterPath { get; set; }
+        
+        [JsonPropertyName("release_date")]
+        public string? ReleaseDate { get; set; }
+        
+        [JsonPropertyName("vote_average")]
+        public double? VoteAverage { get; set; }
+        
+        [JsonPropertyName("imdb_id")]
+        public string? ImdbId { get; set; }
+        
+        public List<TmdbGenre>? Genres { get; set; }
+    }
+
+    private class TmdbGenre
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
     }
 }

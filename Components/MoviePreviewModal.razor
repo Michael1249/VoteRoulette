@@ -1,0 +1,91 @@
+@using MoviePickerApp.Models
+
+@if (IsVisible && Movie != null)
+{
+    <div class="modal-overlay" @onclick="Close">
+        <div class="modal-content" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h2>@Movie.Title</h2>
+                <button class="btn-close" @onclick="Close">×</button>
+            </div>
+
+            <div class="modal-body">
+                <div class="preview-poster">
+                    @if (!string.IsNullOrEmpty(Movie.PosterUrl))
+                    {
+                        <img src="@Movie.PosterUrl" alt="@Movie.Title" />
+                    }
+                    else
+                    {
+                        <div class="poster-placeholder">🎬</div>
+                    }
+                </div>
+
+                <div class="preview-details">
+                    @if (!string.IsNullOrEmpty(Movie.Tagline))
+                    {
+                        <p class="tagline">@Movie.Tagline</p>
+                    }
+
+                    <div class="meta-info">
+                        @if (Movie.ReleaseYear.HasValue)
+                        {
+                            <span class="badge">📅 @Movie.ReleaseYear</span>
+                        }
+                        @if (Movie.Runtime.HasValue)
+                        {
+                            <span class="badge">⏱️ @Movie.Runtime min</span>
+                        }
+                        @if (Movie.VoteAverage.HasValue)
+                        {
+                            <span class="badge rating">⭐ @Movie.VoteAverage.Value.ToString("F1")</span>
+                        }
+                    </div>
+
+                    @if (Movie.Genres != null && Movie.Genres.Any())
+                    {
+                        <div class="genres">
+                            @foreach (var genre in Movie.Genres)
+                            {
+                                <span class="genre-badge">@genre</span>
+                            }
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrEmpty(Movie.Description))
+                    {
+                        <div class="overview">
+                            <h3>Overview</h3>
+                            <p>@Movie.Description</p>
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrEmpty(Movie.ImdbId))
+                    {
+                        <div class="external-links">
+                            <a href="https://www.imdb.com/title/@Movie.ImdbId" target="_blank" rel="noopener noreferrer" class="imdb-link">
+                                🔗 View on IMDB
+                            </a>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public bool IsVisible { get; set; }
+
+    [Parameter]
+    public MovieDetailsDto? Movie { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    private async Task Close()
+    {
+        await OnClose.InvokeAsync();
+    }
+}

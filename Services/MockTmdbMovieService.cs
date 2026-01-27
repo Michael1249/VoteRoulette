@@ -31,4 +31,23 @@ public class MockTmdbMovieService : IMovieService
 
         return Task.FromResult(filtered.Count > 0 ? filtered : movies.Take(3).ToList());
     }
+
+    public Task<MovieDetailsDto?> GetMovieDetailsAsync(string externalId)
+    {
+        // Return mock detailed movie data
+        var details = new MovieDetailsDto(
+            externalId,
+            "Mock Movie",
+            "This is a mock movie description for testing purposes.",
+            "https://image.tmdb.org/t/p/w500/placeholder.jpg",
+            2024,
+            "A thrilling mock adventure",
+            120,
+            8.5,
+            new List<string> { "Action", "Adventure", "Drama" },
+            "tt1234567"
+        );
+
+        return Task.FromResult<MovieDetailsDto?>(details);
+    }
 }

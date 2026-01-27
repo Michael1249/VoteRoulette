@@ -56,7 +56,7 @@
                         @foreach (var movie in searchResults)
                         {
                             var isSaved = IsMovieInAnyList(movie.ExternalId);
-                            <div class="movie-card">
+                            <div class="movie-card" @onclick="async () => await ShowMoviePreview(movie)" style="cursor: pointer;">
                             <div class="movie-poster">
                                 @if (!string.IsNullOrEmpty(movie.PosterUrl))
                                 {
@@ -77,7 +77,7 @@
                                     </div>
                                 </div>
                                 
-                                <button class="btn-bookmark" @onclick="(e) => ShowSaveDropdown(movie, e)" title="@(isSaved ? "Saved to collection" : "Save to collection")">
+                                <button class="btn-bookmark" @onclick="(e) => ShowSaveDropdown(movie, e)" @onclick:stopPropagation="true" title="@(isSaved ? "Saved to collection" : "Save to collection")">
                                     @(isSaved ? "⛊" : "⛉")
                                 </button>
                             </div>
@@ -121,6 +121,11 @@
             OnListCreated="HandleListCreated"
             OnClose="CloseCreateListModal" />
     }
+
+    <MoviePreviewModal 
+        IsVisible="@showPreviewModal"
+        Movie="@selectedMovieDetails"
+        OnClose="@CloseMoviePreview" />
 </div>
 
 @code {
@@ -142,6 +147,11 @@
     
     // Modal state
     private bool showCreateListModal = false;
+    
+    // Preview modal state
+    private bool showPreviewModal = false;
+    private MovieDetailsDto? selectedMovieDetails = null;
+    private bool isLoadingPreview = false;
     
     // Debounce timer
     private System.Threading.Timer? debounceTimer;
@@ -315,5 +325,36 @@
         {
             showSaveDropdown = true;
         }
+    }
+
+    private async Task ShowMoviePreview(MovieDto movie)
+    {
+        if (isLoadingPreview) return;
+        
+        isLoadingPreview = true;
+        
+        try
+        {
+            selectedMovieDetails = await MovieService.GetMovieDetailsAsync(movie.ExternalId);
+            if (selectedMovieDetails != null)
+            {
+                showPreviewModal = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            // Failed to load details, could show error message
+            Console.WriteLine($"Failed to load movie details: {ex.Message}");
+        }
+        finally
+        {
+            isLoadingPreview = false;
+        }
+    }
+
+    private void CloseMoviePreview()
+    {
+        showPreviewModal = false;
+        selectedMovieDetails = null;
     }
 }
