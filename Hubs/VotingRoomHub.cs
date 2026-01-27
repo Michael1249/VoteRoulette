@@ -1,0 +1,417 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.SignalR;
+using MoviePickerApp.Services;
+
+namespace MoviePickerApp.Hubs;
+
+/// <summary>
+/// SignalR hub for real-time voting room synchronization.
+/// Wraps IRoomService and broadcasts state changes to all participants in a room.
+/// </summary>
+[Authorize]
+public class VotingRoomHub : Hub<IVotingRoomHub>
+{
+    private readonly IRoomService _roomService;
+    private readonly ILogger<VotingRoomHub> _logger;
+
+    // Track which ConnectionId belongs to which participant
+    private static readonly Dictionary<string, (Guid RoomId, Guid ParticipantId)> _connections = new();
+
+    public VotingRoomHub(IRoomService roomService, ILogger<VotingRoomHub> logger)
+    {
+        _roomService = roomService;
+        _logger = logger;
+    }
+
+    #region Connection Management
+
+    /// <summary>
+    /// Join a voting room and receive current state.
+    /// First participant becomes master automatically.
+    /// </summary>
+    public async Task<RoomState> JoinRoom(Guid roomId, string displayName)
+    {
+        try
+        {
+            var userId = Context.UserIdentifier; // From [Authorize]
+            var state = await _roomService.JoinRoomAsync(roomId, displayName, userId);
+
+            // Track connection
+            var participant = state.Participants.First(p => p.DisplayName == displayName);
+            _connections[Context.ConnectionId] = (roomId, participant.ParticipantId);
+
+            // Add to SignalR group for room broadcasts
+            await Groups.AddToGroupAsync(Context.ConnectionId, roomId.ToString());
+
+            // Notify others in room
+            await Clients.OthersInGroup(roomId.ToString())
+                .ParticipantJoined(displayName, participant.ParticipantId);
+
+            // Send current state to joining client
+            await Clients.Caller.ReceiveRoomState(state);
+
+            _logger.LogInformation("Participant {DisplayName} joined room {RoomId}", displayName, roomId);
+
+            return state;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error joining room {RoomId}", roomId);
+            await Clients.Caller.ReceiveError(ex.Message, "JoinRoom");
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Leave the voting room explicitly.
+    /// Called when user navigates away or closes browser.
+    /// </summary>
+    public async Task LeaveRoom()
+    {
+        await HandleDisconnect();
+    }
+
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        await HandleDisconnect();
+        await base.OnDisconnectedAsync(exception);
+    }
+
+    private async Task HandleDisconnect()
+    {
+        if (!_connections.TryGetValue(Context.ConnectionId, out var connection))
+            return;
+
+        try
+        {
+            var (roomId, participantId) = connection;
+            var state = await _roomService.LeaveRoomAsync(roomId, participantId);
+
+            // Get participant name before removal (from state's recent action)
+            var leaveAction = state.RecentActions.FirstOrDefault(a => a.ActionType == "PARTICIPANT_LEFT");
+            var displayName = leaveAction?.InitiatorDisplayName ?? "Unknown";
+
+            // Notify others
+            await Clients.OthersInGroup(roomId.ToString())
+                .ParticipantLeft(displayName, participantId);
+
+            // Broadcast updated state (may have new master)
+            await Clients.Group(roomId.ToString()).ReceiveRoomState(state);
+
+            // Remove from group and tracking
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, roomId.ToString());
+            _connections.Remove(Context.ConnectionId);
+
+            _logger.LogInformation("Participant {ParticipantId} left room {RoomId}", participantId, roomId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error handling disconnect for connection {ConnectionId}", Context.ConnectionId);
+        }
+    }
+
+    #endregion
+
+    #region Master Actions
+
+    /// <summary>
+    /// Spin the roulette wheel to select a random candidate.
+    /// Only master can call this.
+    /// </summary>
+    public async Task SpinWheel()
+    {
+        var (roomId, participantId) = GetConnectionInfo();
+
+        try
+        {
+            var state = await _roomService.SpinWheelAsync(roomId, participantId);
+
+            // Notify all clients to start animation (synchronized)
+            var startTime = DateTime.UtcNow;
+            await Clients.Group(roomId.ToString())
+                .WheelSpinStarted(startTime, 3000); // 3 second animation
+
+            // After animation completes on backend, broadcast candidate
+            await Task.Delay(3000);
+            
+            if (state.CurrentCandidate != null)
+            {
+                await Clients.Group(roomId.ToString())
+                    .CandidateRolled(state.CurrentCandidate);
+            }
+
+            // Broadcast final state
+            await Clients.Group(roomId.ToString()).ReceiveRoomState(state);
+
+            _logger.LogInformation("Wheel spun in room {RoomId}, candidate: {MovieTitle}", 
+                roomId, state.CurrentCandidate?.Title ?? "None");
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            await Clients.Caller.ReceiveError(ex.Message, "SpinWheel");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error spinning wheel in room {RoomId}", roomId);
+            await Clients.Caller.ReceiveError("Failed to spin wheel", "SpinWheel");
+        }
+    }
+
+    /// <summary>
+    /// Start countdown timer for voting on current candidate.
+    /// Only master can call this. Requires no active vetoes.
+    /// </summary>
+    public async Task StartCountdown()
+    {
+        var (roomId, participantId) = GetConnectionInfo();
+
+        try
+        {
+            // Get current state to use default duration
+            var currentState = await _roomService.GetRoomStateAsync(roomId);
+            var state = await _roomService.StartCountdownAsync(roomId, participantId, currentState.CountdownDurationSeconds);
+
+            // Notify all clients with synchronized end time
+            await Clients.Group(roomId.ToString())
+                .CountdownStarted(state.CountdownEndsAt!.Value, state.CountdownDurationSeconds);
+
+            // Broadcast state
+            await Clients.Group(roomId.ToString()).ReceiveRoomState(state);
+
+            _logger.LogInformation("Countdown started in room {RoomId}, ends at {EndsAt}", 
+                roomId, state.CountdownEndsAt);
+        }
+        catch (InvalidOperationException ex)
+        {
+            await Clients.Caller.ReceiveError(ex.Message, "StartCountdown");
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            await Clients.Caller.ReceiveError(ex.Message, "StartCountdown");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error starting countdown in room {RoomId}", roomId);
+            await Clients.Caller.ReceiveError("Failed to start countdown", "StartCountdown");
+        }
+    }
+
+    /// <summary>
+    /// Cancel active countdown timer.
+    /// Only master can call this.
+    /// </summary>
+    public async Task CancelCountdown()
+    {
+        var (roomId, participantId) = GetConnectionInfo();
+
+        try
+        {
+            var state = await _roomService.CancelCountdownAsync(roomId, participantId);
+
+            // Notify all clients
+            await Clients.Group(roomId.ToString()).CountdownCancelled();
+
+            // Broadcast state
+            await Clients.Group(roomId.ToString()).ReceiveRoomState(state);
+
+            _logger.LogInformation("Countdown cancelled in room {RoomId}", roomId);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            await Clients.Caller.ReceiveError(ex.Message, "CancelCountdown");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error cancelling countdown in room {RoomId}", roomId);
+            await Clients.Caller.ReceiveError("Failed to cancel countdown", "CancelCountdown");
+        }
+    }
+
+    /// <summary>
+    /// Reset vote results (clear winner flag and active vetoes, refund points).
+    /// Only master can call this.
+    /// </summary>
+    public async Task ResetVoteResults()
+    {
+        var (roomId, participantId) = GetConnectionInfo();
+
+        try
+        {
+            var state = await _roomService.ResetVoteResultsAsync(roomId, participantId);
+
+            // Notify all clients
+            await Clients.Group(roomId.ToString()).VoteResultsReset();
+
+            // Broadcast state
+            await Clients.Group(roomId.ToString()).ReceiveRoomState(state);
+
+            _logger.LogInformation("Vote results reset in room {RoomId}", roomId);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            await Clients.Caller.ReceiveError(ex.Message, "ResetVoteResults");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error resetting vote results in room {RoomId}", roomId);
+            await Clients.Caller.ReceiveError("Failed to reset vote results", "ResetVoteResults");
+        }
+    }
+
+    /// <summary>
+    /// Reset entire room to idle state (clear candidate, restore all veto points).
+    /// Only master can call this.
+    /// </summary>
+    public async Task ResetRoom()
+    {
+        var (roomId, participantId) = GetConnectionInfo();
+
+        try
+        {
+            var state = await _roomService.ResetRoomAsync(roomId, participantId);
+
+            // Notify all clients
+            await Clients.Group(roomId.ToString()).RoomReset();
+
+            // Broadcast state
+            await Clients.Group(roomId.ToString()).ReceiveRoomState(state);
+
+            _logger.LogInformation("Room {RoomId} completely reset", roomId);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            await Clients.Caller.ReceiveError(ex.Message, "ResetRoom");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error resetting room {RoomId}", roomId);
+            await Clients.Caller.ReceiveError("Failed to reset room", "ResetRoom");
+        }
+    }
+
+    /// <summary>
+    /// Manually set veto points for a participant.
+    /// Only master can call this.
+    /// </summary>
+    public async Task SetVetoPoints(Guid targetParticipantId, int points)
+    {
+        var (roomId, participantId) = GetConnectionInfo();
+
+        try
+        {
+            var state = await _roomService.SetVetoPointsAsync(roomId, participantId, targetParticipantId, points);
+
+            // Notify target participant
+            await Clients.Group(roomId.ToString())
+                .VetoPointsSet(targetParticipantId, points);
+
+            // Broadcast state
+            await Clients.Group(roomId.ToString()).ReceiveRoomState(state);
+
+            _logger.LogInformation("Veto points set to {Points} for participant {TargetId} in room {RoomId}", 
+                points, targetParticipantId, roomId);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            await Clients.Caller.ReceiveError(ex.Message, "SetVetoPoints");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error setting veto points in room {RoomId}", roomId);
+            await Clients.Caller.ReceiveError("Failed to set veto points", "SetVetoPoints");
+        }
+    }
+
+    /// <summary>
+    /// Transfer master role to another participant.
+    /// Only current master can call this.
+    /// </summary>
+    public async Task TransferMaster(Guid newMasterId)
+    {
+        var (roomId, participantId) = GetConnectionInfo();
+
+        try
+        {
+            var state = await _roomService.TransferMasterAsync(roomId, participantId, newMasterId);
+
+            // Notify all clients
+            await Clients.Group(roomId.ToString())
+                .MasterTransferred(participantId, newMasterId);
+
+            // Broadcast state
+            await Clients.Group(roomId.ToString()).ReceiveRoomState(state);
+
+            _logger.LogInformation("Master transferred from {OldId} to {NewId} in room {RoomId}", 
+                participantId, newMasterId, roomId);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            await Clients.Caller.ReceiveError(ex.Message, "TransferMaster");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error transferring master in room {RoomId}", roomId);
+            await Clients.Caller.ReceiveError("Failed to transfer master role", "TransferMaster");
+        }
+    }
+
+    #endregion
+
+    #region Participant Actions
+
+    /// <summary>
+    /// Cast a veto on the current candidate.
+    /// Any participant with remaining veto points can call this.
+    /// Can be cast anytime a candidate exists (not just during countdown).
+    /// </summary>
+    public async Task CastVeto()
+    {
+        var (roomId, participantId) = GetConnectionInfo();
+
+        try
+        {
+            var state = await _roomService.CastVetoAsync(roomId, participantId);
+
+            // Get participant name for notification
+            var participant = state.Participants.First(p => p.ParticipantId == participantId);
+            
+            // Count total vetoes from recent VETO_CAST actions
+            // (In future: can add ActiveVetoCount to RoomState for efficiency)
+            var totalVetoes = state.RecentActions.Count(a => a.ActionType == "VetoCast");
+
+            // Notify all clients
+            await Clients.Group(roomId.ToString())
+                .VetoCast(participant.DisplayName, participantId, totalVetoes);
+
+            // Broadcast state
+            await Clients.Group(roomId.ToString()).ReceiveRoomState(state);
+
+            _logger.LogInformation("Veto cast by {ParticipantId} in room {RoomId}, total vetoes: {Count}", 
+                participantId, roomId, totalVetoes);
+        }
+        catch (InvalidOperationException ex)
+        {
+            await Clients.Caller.ReceiveError(ex.Message, "CastVeto");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error casting veto in room {RoomId}", roomId);
+            await Clients.Caller.ReceiveError("Failed to cast veto", "CastVeto");
+        }
+    }
+
+    #endregion
+
+    #region Helpers
+
+    private (Guid RoomId, Guid ParticipantId) GetConnectionInfo()
+    {
+        if (!_connections.TryGetValue(Context.ConnectionId, out var connection))
+        {
+            throw new InvalidOperationException("Not connected to a room. Call JoinRoom first.");
+        }
+        return connection;
+    }
+
+    #endregion
+}

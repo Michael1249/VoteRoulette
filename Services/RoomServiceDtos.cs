@@ -12,6 +12,7 @@ public class RoomState
     public bool IsWinner { get; set; }
     public bool IsCountdownActive { get; set; }
     public DateTime? CountdownEndsAt { get; set; }
+    public int CountdownDurationSeconds { get; set; } = 30;
     public int DefaultVetoPoints { get; set; }
     public List<RoomActionDto> RecentActions { get; set; } = new();
 }

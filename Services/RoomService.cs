@@ -9,6 +9,7 @@ public class RoomService : IRoomService
 {
     private readonly ApplicationDbContext _context;
     private const int DefaultVetoPoints = 3;
+    private const int DefaultCountdownDuration = 30; // seconds
 
     public RoomService(ApplicationDbContext context)
     {
@@ -53,6 +54,7 @@ public class RoomService : IRoomService
             IsWinner = isWinner,
             IsCountdownActive = countdown.IsActive,
             CountdownEndsAt = countdown.EndsAt,
+            CountdownDurationSeconds = DefaultCountdownDuration,
             DefaultVetoPoints = DefaultVetoPoints,
             RecentActions = room.RoomActions
                 .Select(a => new RoomActionDto

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using MoviePickerApp.Components;
 using MoviePickerApp.Data;
+using MoviePickerApp.Hubs;
 using MoviePickerApp.Models;
 using MoviePickerApp.Services;
 
@@ -38,6 +39,9 @@ builder.Services.AddScoped<IMovieListService, MovieListService>();
 builder.Services.AddScoped<IMovieService, TmdbMovieService>(); // Use real TMDB API
 // For testing without API key: builder.Services.AddScoped<IMovieService, MockTmdbMovieService>();
 builder.Services.AddHttpClient<TmdbMovieService>(); // For when we switch to real TMDB
+
+// Add SignalR for real-time voting room synchronization
+builder.Services.AddSignalR();
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
@@ -80,6 +84,9 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
+
+// Map SignalR hub endpoint
+app.MapHub<VotingRoomHub>("/votingRoomHub");
 
 app.Run();
 
