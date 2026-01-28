@@ -352,7 +352,8 @@ namespace MoviePickerApp.Migrations
 
                     b.HasIndex("AddedByUserId");
 
-                    b.HasIndex("ExternalMovieId");
+                    b.HasIndex("ExternalMovieId")
+                        .IsUnique();
 
                     b.HasIndex("Title");
 
@@ -694,7 +695,7 @@ namespace MoviePickerApp.Migrations
                     b.HasOne("MoviePickerApp.Models.Movie", "Movie")
                         .WithMany("MovieListItems")
                         .HasForeignKey("MovieId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.HasOne("MoviePickerApp.Models.MovieList", "MovieList")
