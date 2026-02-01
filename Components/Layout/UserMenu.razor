@@ -6,9 +6,12 @@
 @using MoviePickerApp.Services
 @using Microsoft.JSInterop
 @inject UserManager<ApplicationUser> UserManager
+@inject SignInManager<ApplicationUser> SignInManager
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject NavigationManager NavigationManager
 @inject IGuestIdentityService GuestIdentityService
+@inject IRoomService RoomService
+@inject IRoomContextBridge RoomContextBridge
 @inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
 
@@ -97,20 +100,39 @@
     {
         if (firstRender)
         {
-            // Use centralized guest identity service
-            try
+            // Load authenticated user's display name from database
+            var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            if (authState.User.Identity?.IsAuthenticated == true)
             {
-                var (guestId, displayName) = await GuestIdentityService.GetOrCreateGuestIdentityAsync();
-                guestDisplayName = displayName;
-                Console.WriteLine($"[UserMenu] Guest identity from service: {guestDisplayName}");
-                StateHasChanged();
+                var userId = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+                if (!string.IsNullOrEmpty(userId))
+                {
+                    var user = await UserManager.FindByIdAsync(userId);
+                    if (user != null)
+                    {
+                        currentDisplayName = user.DisplayName;
+                        Console.WriteLine($"[UserMenu] Loaded authenticated user display name from database: {currentDisplayName}");
+                        StateHasChanged();
+                    }
+                }
             }
-            catch (Exception ex)
+            else
             {
-                Console.WriteLine($"[UserMenu] Error loading guest identity: {ex.Message}");
-                // Fallback
-                guestDisplayName = $"Guest_{Guid.NewGuid().ToString()[..6]}";
-                StateHasChanged();
+                // Use centralized guest identity service for guests
+                try
+                {
+                    var (guestId, displayName) = await GuestIdentityService.GetOrCreateGuestIdentityAsync();
+                    guestDisplayName = displayName;
+                    Console.WriteLine($"[UserMenu] Guest identity from service: {guestDisplayName}");
+                    StateHasChanged();
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[UserMenu] Error loading guest identity: {ex.Message}");
+                    // Fallback
+                    guestDisplayName = $"Guest_{Guid.NewGuid().ToString()[..6]}";
+                    StateHasChanged();
+                }
             }
         }
     }
@@ -189,12 +211,25 @@
             
             if (user != null)
             {
-                user.DisplayName = editingName.Trim();
+                var name = editingName.Trim();
+                user.DisplayName = name;
                 var result = await UserManager.UpdateAsync(user);
                 
                 if (result.Succeeded)
                 {
-                    currentDisplayName = editingName.Trim();
+                    currentDisplayName = name;
+                    Console.WriteLine($"[UserMenu] Updated authenticated user profile: {name}");
+                    
+                    // If currently in a room, update the participant's display name in real-time
+                    var success = await RoomContextBridge.UpdateDisplayNameAsync(name);
+                    if (success)
+                    {
+                        Console.WriteLine($"[UserMenu] Updated display name in room via bridge");
+                    }
+                    else
+                    {
+                        Console.WriteLine($"[UserMenu] No active room context, skipping room update");
+                    }
                 }
             }
         }
@@ -209,6 +244,17 @@
             {
                 await GuestIdentityService.SetGuestDisplayNameAsync(name);
                 Console.WriteLine($"[UserMenu] Saved guest name via service: {name}");
+                
+                // If currently in a room, update the participant's display name in real-time
+                var success = await RoomContextBridge.UpdateDisplayNameAsync(name);
+                if (success)
+                {
+                    Console.WriteLine($"[UserMenu] Updated display name in room via bridge");
+                }
+                else
+                {
+                    Console.WriteLine($"[UserMenu] No active room context, skipping room update");
+                }
             }
             catch (Exception ex)
             {

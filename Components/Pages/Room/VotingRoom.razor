@@ -3,13 +3,17 @@
 @using MoviePickerApp.Models
 @using MoviePickerApp.Services
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Identity
 @using Microsoft.JSInterop
 @inject NavigationManager Navigation
 @inject AuthenticationStateProvider AuthStateProvider
+@inject UserManager<ApplicationUser> UserManager
 @inject IRoomService RoomService
 @inject IRoomNotificationService NotificationService
 @inject IGuestIdentityService GuestIdentityService
+@inject IRoomContextBridge RoomContextBridge
 @inject IJSRuntime JS
+@inject NavigationManager Nav
 @implements IAsyncDisposable
 
 <PageTitle>Voting Room</PageTitle>
@@ -68,7 +72,8 @@
                         <div style="color: #666; font-size: 11px;">
                             @if (!p.UserId?.StartsWith("guest_") ?? false)
                             {
-                                <div>Auth: @p.UserId[..8]...</div>
+                                <div>Name: @p.DisplayName</div>
+                                <div>Email: @p.UserId</div>
                             }
                             else
                             {
@@ -190,8 +195,11 @@
             {
                 // Authenticated users can join immediately
                 _userId = tempUserId;
-                _displayName = user.Identity.Name;
-                Console.WriteLine($"[VotingRoom] Using authenticated name: {_displayName}");
+                
+                // Read DisplayName directly from database (not from claim which may be stale)
+                var appUser = await UserManager.FindByIdAsync(tempUserId);
+                _displayName = appUser?.DisplayName ?? user.Identity.Name;
+                Console.WriteLine($"[VotingRoom] Using authenticated name from database: {_displayName}");
                 
                 // Use ListId as RoomId (1:1 relationship)
                 roomId = ListId;
@@ -224,6 +232,14 @@
             roomState = await RoomService.JoinRoomAsync(roomId, _displayName!, _userId, _connectionId);
             _roomJoined = true;
             
+            // Debug: Log all participants
+            Console.WriteLine($"[VotingRoom] Room has {roomState.Participants.Count} participants:");
+            foreach (var p in roomState.Participants)
+            {
+                Console.WriteLine($"  - DisplayName: '{p.DisplayName}', UserId: '{p.UserId}', ParticipantId: {p.ParticipantId}");
+            }
+            Console.WriteLine($"[VotingRoom] Looking for participant with UserId='{_userId}' OR DisplayName='{_displayName}'");
+            
             // Find our participant ID
             var myParticipant = roomState.Participants.FirstOrDefault(p => 
                 p.UserId == _userId || p.DisplayName == _displayName);
@@ -231,6 +247,14 @@
             {
                 participantId = myParticipant.ParticipantId;
                 Console.WriteLine($"[VotingRoom] Joined successfully. ParticipantId: {participantId}");
+                
+                // Set room context in the bridge service for cross-component communication
+                RoomContextBridge.SetRoomContext(roomId, participantId);
+                Console.WriteLine($"[VotingRoom] Set room context in bridge: roomId={roomId}, participantId={participantId}");
+            }
+            else
+            {
+                Console.WriteLine($"[VotingRoom] ERROR: Could not find participant in room state!");
             }
             
             Console.WriteLine($"[VotingRoom] Room state loaded. Participants: {roomState.Participants.Count}");
@@ -243,6 +267,13 @@
             _notificationCallback = async (newState) =>
             {
                 Console.WriteLine($"[VotingRoom] Received real-time update. Participants: {newState.Participants.Count}");
+                
+                // Log participant names for debugging
+                foreach (var p in newState.Participants)
+                {
+                    Console.WriteLine($"  - {p.DisplayName} (Master: {p.IsMaster}, Connected: {p.IsConnected}, Vetos: {p.VetoPointsRemaining})");
+                }
+                
                 roomState = newState;
                 
                 // Update UI on Blazor thread
@@ -348,6 +379,10 @@
     public async ValueTask DisposeAsync()
     {
         Console.WriteLine($"[VotingRoom] Component disposing...");
+
+        // Clear room context from bridge
+        RoomContextBridge.ClearRoomContext();
+        Console.WriteLine($"[VotingRoom] Cleared room context from bridge");
 
         // Unsubscribe from notifications
         if (_notificationCallback != null)

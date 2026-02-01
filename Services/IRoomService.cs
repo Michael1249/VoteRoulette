@@ -77,6 +77,12 @@ public interface IRoomService
     Task<RoomState> TransferMasterAsync(Guid roomId, Guid participantId, Guid targetParticipantId);
 
     /// <summary>
+    /// Updates participant's display name. Used when guests change their nickname.
+    /// Notifies all room subscribers of the change.
+    /// </summary>
+    Task<RoomState> UpdateDisplayNameAsync(Guid roomId, Guid participantId, string newDisplayName);
+
+    /// <summary>
     /// [System] Completes countdown when timer expires.
     /// If ActiveVetoes.Count == 0: sets IsWinner=true.
     /// If ActiveVetoes.Count > 0: sets IsWinner=false, vetoes remain active.

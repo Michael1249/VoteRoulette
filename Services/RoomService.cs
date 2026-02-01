@@ -203,7 +203,18 @@ public class RoomService : IRoomService
                 }
             }
         }
-        // Else: participant already exists (rejoining), just return state
+        else
+        {
+            // Participant already exists (rejoining)
+            // Update display name in case it changed since last join
+            if (participant.DisplayName != displayName)
+            {
+                participant.DisplayName = displayName;
+                await _context.SaveChangesAsync();
+                _logger.LogInformation("Updated display name for rejoining participant {ParticipantId} to '{DisplayName}'", 
+                    participant.ParticipantId, displayName);
+            }
+        }
 
         // Register this connection with the connection service
         _connectionService?.AddConnection(connectionId, roomId, participant.ParticipantId);
@@ -809,4 +820,31 @@ public class RoomService : IRoomService
     }
 
     #endregion
+
+    public async Task<RoomState> UpdateDisplayNameAsync(Guid roomId, Guid participantId, string newDisplayName)
+    {
+        var participant = await _context.RoomParticipants
+            .FirstOrDefaultAsync(p => p.ParticipantId == participantId && p.RoomId == roomId);
+
+        if (participant == null)
+            throw new InvalidOperationException("Participant not found");
+
+        if (string.IsNullOrWhiteSpace(newDisplayName))
+            throw new ArgumentException("Display name cannot be empty", nameof(newDisplayName));
+
+        participant.DisplayName = newDisplayName.Trim();
+        await _context.SaveChangesAsync();
+
+        await LogActionAsync(roomId, "DisplayNameUpdated", participantId, metadata: $"{{\"NewDisplayName\":\"{newDisplayName.Trim()}\"}}");
+
+        var roomState = await GetRoomStateAsync(roomId);
+        
+        // Notify all subscribers of the updated room state
+        if (_notificationService != null)
+        {
+            await _notificationService.NotifyRoomStateChangedAsync(roomId, roomState);
+        }
+        
+        return roomState;
+    }
 }
