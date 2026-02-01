@@ -73,7 +73,14 @@
                             @if (!p.UserId?.StartsWith("guest_") ?? false)
                             {
                                 <div>Name: @p.DisplayName</div>
-                                <div>Email: @p.UserId</div>
+                                @if (isMe && !string.IsNullOrEmpty(_userEmail))
+                                {
+                                    <div>Email: @_userEmail</div>
+                                }
+                                else if (!isMe)
+                                {
+                                    <div>UserId: @p.UserId</div>
+                                }
                             }
                             else
                             {
@@ -169,6 +176,7 @@
     private string _connectionId = Guid.NewGuid().ToString();
     private string? _displayName;
     private string? _userId;
+    private string? _userEmail;
     private bool _hasRendered = false;
     private bool _roomJoined = false;
 
@@ -199,6 +207,7 @@
                 // Read DisplayName directly from database (not from claim which may be stale)
                 var appUser = await UserManager.FindByIdAsync(tempUserId);
                 _displayName = appUser?.DisplayName ?? user.Identity.Name;
+                _userEmail = appUser?.Email ?? "Unknown";
                 Console.WriteLine($"[VotingRoom] Using authenticated name from database: {_displayName}");
                 
                 // Use ListId as RoomId (1:1 relationship)
