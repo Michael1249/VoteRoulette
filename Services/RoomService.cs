@@ -182,10 +182,20 @@ public class RoomService : IRoomService
                 
                 if (participant == null)
                 {
-                    // Determine if should be master: first participant OR no existing master
-                    var existingMaster = _context.RoomParticipants
-                        .FirstOrDefault(p => p.RoomId == roomId && p.IsMaster);
-                    var isFirstParticipant = existingMaster == null;
+                    // Determine if should be master:
+                    // 1. No existing participants at all, OR
+                    // 2. There's an existing master but they're not connected
+                    var existingParticipants = _context.RoomParticipants
+                        .Where(p => p.RoomId == roomId)
+                        .ToList();
+                    
+                    // If no connection service, treat all participants as connected (backwards compatibility for tests)
+                    var connectedParticipants = existingParticipants
+                        .Where(p => _connectionService == null || _connectionService.IsParticipantConnected(p.ParticipantId))
+                        .ToList();
+                    
+                    var hasConnectedMaster = connectedParticipants.Any(p => p.IsMaster);
+                    var shouldBecomeMaster = !hasConnectedMaster;
                     
                     participant = new RoomParticipant
                     {
@@ -193,13 +203,19 @@ public class RoomService : IRoomService
                         RoomId = roomId,
                         UserId = userId,
                         DisplayName = displayName,
-                        IsMaster = isFirstParticipant,
+                        IsMaster = shouldBecomeMaster,
                         VetoPointsRemaining = DefaultVetoPoints,
                         JoinedAt = DateTime.UtcNow
                     };
 
                     _context.RoomParticipants.Add(participant);
                     _context.SaveChanges(); // Synchronous within lock
+                    
+                    if (shouldBecomeMaster)
+                    {
+                        _logger.LogInformation("New participant {ParticipantId} ({DisplayName}) became master in room {RoomId} (no connected master)", 
+                            participant.ParticipantId, displayName, roomId);
+                    }
                 }
             }
         }
@@ -213,6 +229,32 @@ public class RoomService : IRoomService
                 await _context.SaveChangesAsync();
                 _logger.LogInformation("Updated display name for rejoining participant {ParticipantId} to '{DisplayName}'", 
                     participant.ParticipantId, displayName);
+            }
+            
+            // If rejoining and no connected master exists, make this participant the master
+            var otherParticipants = _context.RoomParticipants
+                .Where(p => p.RoomId == roomId && p.ParticipantId != participant.ParticipantId)
+                .ToList();
+            
+            // If no connection service, treat all participants as connected (backwards compatibility for tests)
+            var connectedOthers = otherParticipants
+                .Where(p => _connectionService == null || _connectionService.IsParticipantConnected(p.ParticipantId))
+                .ToList();
+            
+            var hasOtherConnectedMaster = connectedOthers.Any(p => p.IsMaster);
+            
+            if (!hasOtherConnectedMaster && !participant.IsMaster)
+            {
+                // Clear master from any disconnected participants
+                foreach (var p in otherParticipants.Where(p => p.IsMaster))
+                {
+                    p.IsMaster = false;
+                }
+                
+                participant.IsMaster = true;
+                await _context.SaveChangesAsync();
+                _logger.LogInformation("Rejoining participant {ParticipantId} ({DisplayName}) became master in room {RoomId} (no other connected master)", 
+                    participant.ParticipantId, displayName, roomId);
             }
         }
 
@@ -286,23 +328,35 @@ public class RoomService : IRoomService
             }
         }
 
-        // If master is leaving, transfer role to oldest remaining participant
+        // If master is leaving, transfer role to oldest remaining CONNECTED participant
         // Note: This will be called by Hub when ALL connections for this participant disconnect
         if (participant.IsMaster)
         {
-            var newMaster = await _context.RoomParticipants
+            // Get all potential successors (not the leaving participant)
+            var candidates = await _context.RoomParticipants
                 .Where(p => p.RoomId == roomId && p.ParticipantId != participantId)
                 .OrderBy(p => p.JoinedAt)
-                .FirstOrDefaultAsync();
+                .ToListAsync();
+
+            // Filter to only connected participants
+            // If no connection service, treat all participants as connected (backwards compatibility for tests)
+            var connectedCandidates = candidates
+                .Where(p => _connectionService == null || _connectionService.IsParticipantConnected(p.ParticipantId))
+                .ToList();
+
+            var newMaster = connectedCandidates.FirstOrDefault();
+
+            participant.IsMaster = false;
 
             if (newMaster != null)
             {
-                participant.IsMaster = false;
                 newMaster.IsMaster = true;
+                _logger.LogInformation("Master role transferred from {OldMaster} to {NewMaster} in room {RoomId}", 
+                    participant.ParticipantId, newMaster.ParticipantId, roomId);
             }
             else
             {
-                participant.IsMaster = false;
+                _logger.LogInformation("No connected participants to transfer master role to in room {RoomId}", roomId);
             }
         }
 
