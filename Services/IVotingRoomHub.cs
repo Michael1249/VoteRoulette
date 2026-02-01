@@ -76,4 +76,10 @@ public interface IVotingRoomHub
     /// Notify client of an error (validation failure, unauthorized action, etc.).
     /// </summary>
     Task ReceiveError(string message, string? actionType = null);
+    
+    /// <summary>
+    /// Broadcast animation state update for synchronized roulette rendering.
+    /// Sent ~30 times/sec during active animation.
+    /// </summary>
+    Task ReceiveAnimationState(AnimationState state);
 }

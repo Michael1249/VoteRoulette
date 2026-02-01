@@ -10,9 +10,9 @@
 @inject UserManager<ApplicationUser> UserManager
 @inject IRoomService RoomService
 @inject IRoomNotificationService NotificationService
+@inject IRouletteAnimationService AnimationService
 @inject IGuestIdentityService GuestIdentityService
 @inject IRoomContextBridge RoomContextBridge
-@inject IJSRuntime JS
 @inject NavigationManager Nav
 @implements IAsyncDisposable
 
@@ -107,7 +107,11 @@
             <span class="room-code">Room Code: ABC123</span>
         </div>
         <div class="header-center">
-            <span class="countdown-timer">⏱️ 0:30</span>
+            @* Timer only visible during countdown *@
+            @if (false) @* TODO: Show only when countdown active *@
+            {
+                <span class="countdown-timer">5</span>
+            }
         </div>
         <div class="header-right">
             <button class="btn-copy-link">🔗 Copy Link</button>
@@ -119,38 +123,109 @@
         <!-- Roulette Section -->
         <div class="roulette-section">
             <div class="pointer">▼</div>
-            <div class="roulette-container">
-                @for (int i = 1; i <= 7; i++)
-                {
-                    <div class="movie-card">
-                        <div class="card-poster">
-                            <div class="poster-placeholder">🎬</div>
-                        </div>
-                        <div class="card-title">Movie @i</div>
+            
+            @if (roomState == null)
+            {
+                <div class="roulette-loading">Loading...</div>
+            }
+            else if (roomState.AvailableMovies == null || !roomState.AvailableMovies.Any())
+            {
+                <div class="roulette-empty">
+                    <p>🎬 No movies in this list yet</p>
+                    <p class="empty-hint">Add movies to start voting!</p>
+                </div>
+            }
+            else
+            {
+                <div class="roulette-container" id="rouletteContainer">
+                    <div class="roulette-strip" id="rouletteStrip">
+                        @for (int i = 0; i < visibleCardCount; i++)
+                        {
+                            <div class="roulette-card" data-card-index="@i" data-movie-index="-1">
+                                <img src="/images/placeholder.jpg" alt="Loading..." class="roulette-card-poster" />
+                                <div class="card-title-overlay">
+                                    <div class="roulette-card-title">Loading...</div>
+                                    <div class="roulette-card-year"></div>
+                                </div>
+                            </div>
+                        }
                     </div>
-                }
-            </div>
+                    <div class="roulette-pointer"></div>
+                </div>
+            }
+        </div>
+
+        <!-- Movie Details Section -->
+        <div class="movie-details-section">
+            @if (roomState?.CurrentCandidate != null)
+            {
+                <div class="details-container">
+                    <div class="details-poster">
+                        @if (!string.IsNullOrEmpty(roomState.CurrentCandidate.PosterPath))
+                        {
+                            <img src="@roomState.CurrentCandidate.PosterPath" alt="@roomState.CurrentCandidate.Title" />
+                        }
+                        else
+                        {
+                            <div class="poster-placeholder">🎬</div>
+                        }
+                    </div>
+                    <div class="details-info">
+                        <h2 class="details-title">@roomState.CurrentCandidate.Title</h2>
+                        @if (roomState.CurrentCandidate.ReleaseYear.HasValue)
+                        {
+                            <div class="details-year">@roomState.CurrentCandidate.ReleaseYear</div>
+                        }
+                        <div class="details-meta">
+                            <span class="meta-item">Runtime: @(roomState.CurrentCandidate.Runtime ?? 0) min</span>
+                            @if (!string.IsNullOrEmpty(roomState.CurrentCandidate.Genres))
+                            {
+                                <span class="meta-item">@roomState.CurrentCandidate.Genres</span>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="details-placeholder">
+                    <p>🎬 Waiting for movie selection...</p>
+                </div>
+            }
         </div>
 
         <!-- Parliament Seating -->
         <div class="parliament-section">
-            @if (roomState != null)
+            @if (roomState != null && roomState.Participants.Any())
             {
-                @foreach (var participant in roomState.Participants.OrderBy(p => p.JoinedAt))
-                {
-                    <div class="participant-avatar">
-                        <div class="avatar-circle">
-                            <span class="avatar-initials">@GetInitials(participant.DisplayName)</span>
+                <div class="parliament-row">
+                    @foreach (var participant in roomState.Participants.Where(p => p.IsConnected).OrderBy(p => p.JoinedAt))
+                    {
+                        var isMe = participant.ParticipantId == participantId;
+                        <div class="participant-avatar">
+                            <div class="avatar-circle">
+                                @if (participant.IsMaster)
+                                {
+                                    <span class="crown-icon">👑</span>
+                                }
+                                <span class="avatar-initials">@GetInitials(participant.DisplayName)</span>
+                            </div>
+                            <div class="avatar-name @(isMe ? "is-me" : "")">
+                                @participant.DisplayName
+                            </div>
+                            <div class="veto-indicator">
+                                @for (int i = 0; i < roomState.DefaultVetoPoints; i++)
+                                {
+                                    <span class="veto-square @(i < participant.VetoPointsRemaining ? "filled" : "empty")"></span>
+                                }
+                            </div>
                         </div>
-                        <div class="avatar-name">@(participant.IsMaster ? "👑 " : "")@participant.DisplayName</div>
-                        <div class="veto-indicator">
-                            @for (int i = 0; i < roomState.DefaultVetoPoints; i++)
-                            {
-                                <span class="veto-square @(i < participant.VetoPointsRemaining ? "filled" : "empty")">■</span>
-                            }
-                        </div>
-                    </div>
-                }
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="parliament-empty">Waiting for participants...</div>
             }
         </div>
     </div>
@@ -158,17 +233,36 @@
 
 <!-- Control Bar - Outside main container, fixed to bottom -->
 <div class="control-bar">
-    <button class="btn-veto">VETO</button>
-    <button class="btn-spin">SPIN</button>
-    <button class="btn-start">START (30s)</button>
-    <button class="btn-reset">RESET</button>
+    @if (roomState != null && participantId != Guid.Empty)
+    {
+        var isMaster = roomState.Participants.FirstOrDefault(p => p.ParticipantId == participantId)?.IsMaster ?? false;
+        
+        <button class="btn-veto">VETO</button>
+        
+        @if (isMaster)
+        {
+            <button class="btn-spin">SPIN</button>
+            <button class="btn-start">START (30s)</button>
+            <button class="btn-reset">RESET</button>
+        }
+    }
+    else
+    {
+        <div class="control-bar-loading">Loading controls...</div>
+    }
 </div>
 
 @code {
     [Parameter]
     public Guid ListId { get; set; }
+    
+    [Inject]
+    private IJSRuntime JS { get; set; } = default!;
 
     private RoomState? roomState;
+    private AnimationState? animationState;
+    private int visibleCardCount = 11; // Default, will be updated by JS
+    private Func<AnimationState, Task>? _animationCallback;
     private string? errorMessage;
     private Guid roomId;
     private Guid participantId;
@@ -344,6 +438,18 @@
                     StateHasChanged();
                 }
             }
+            
+            // Initialize roulette animation after room state is loaded
+            if (roomState != null && roomState.AvailableMovies.Any())
+            {
+                await InitializeRouletteAsync();
+            }
+        }
+        
+        // Update roulette if room state changed (movies added/removed)
+        if (!firstRender && roomState != null && roomState.AvailableMovies.Any())
+        {
+            await InitializeRouletteAsync();
         }
     }
 
@@ -384,10 +490,115 @@
             ? displayName.Substring(0, 2).ToUpper() 
             : displayName.ToUpper();
     }
+    
+    /// <summary>
+    /// Initialize roulette animation with current movie list and animation state.
+    /// </summary>
+    private async Task InitializeRouletteAsync()
+    {
+        try
+        {
+            // Get current animation state from service
+            animationState = AnimationService.GetAnimationState(roomId);
+            
+            // If no animation exists, start idle animation
+            if (animationState == null)
+            {
+                AnimationService.StartIdleAnimation(roomId, 0.0);
+                animationState = AnimationService.GetAnimationState(roomId);
+            }
+            
+            // Prepare movie data for JavaScript
+            var movies = roomState!.AvailableMovies.Select(m => new
+            {
+                title = m.Title,
+                posterPath = m.PosterPath ?? "/images/placeholder.jpg",
+                releaseYear = m.ReleaseYear?.ToString() ?? ""
+            }).ToArray();
+            
+            // Initialize JavaScript roulette
+            var initialState = new
+            {
+                position = animationState.Position,
+                type = animationState.Type.ToString(),
+                speed = animationState.Speed
+            };
+            
+            await JS.InvokeVoidAsync("initializeRoulette", movies, initialState);
+            
+            // Subscribe to animation state updates
+            _animationCallback = async (newState) =>
+            {
+                animationState = newState;
+                await OnAnimationStateChanged(newState);
+            };
+            NotificationService.SubscribeToAnimation(roomId, _animationCallback);
+            
+            Console.WriteLine($"[VotingRoom] Initialized roulette with {movies.Length} movies at position {animationState.Position}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[VotingRoom] Error initializing roulette: {ex.Message}");
+        }
+    }
+    
+    /// <summary>
+    /// Called by JavaScript when it calculates how many cards are needed.
+    /// </summary>
+    [JSInvokable]
+    public static Task SetVisibleCardCount(int count)
+    {
+        // Note: This is static, so we can't update instance field directly
+        // JavaScript will handle card creation via DOM manipulation
+        Console.WriteLine($"[Roulette] JS requested {count} visible cards");
+        return Task.CompletedTask;
+    }
+    
+    /// <summary>
+    /// Handle animation state updates from server.
+    /// </summary>
+    private async Task OnAnimationStateChanged(AnimationState newState)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("updateAnimationState", new
+            {
+                position = newState.Position,
+                type = newState.Type.ToString(),
+                speed = newState.Speed
+            });
+        }
+        catch (Exception ex)
+        {
+            // Ignore JS errors during dispose or if component not rendered
+            if (!ex.Message.Contains("JavaScript interop"))
+            {
+                Console.WriteLine($"[VotingRoom] Error updating animation state: {ex.Message}");
+            }
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {
         Console.WriteLine($"[VotingRoom] Component disposing...");
+        
+        try
+        {
+            // Clean up roulette animation
+            await JS.InvokeVoidAsync("cleanupRoulette");
+        }
+        catch (Exception ex)
+        {
+            // Ignore JS interop errors during dispose
+            Console.WriteLine($"[VotingRoom] Error cleaning up roulette (expected during dispose): {ex.Message}");
+        }
+        
+        // Unsubscribe from animation notifications
+        if (_animationCallback != null)
+        {
+            NotificationService.UnsubscribeFromAnimation(roomId, _animationCallback);
+            Console.WriteLine($"[VotingRoom] Unsubscribed from animation notifications");
+        }
 
         // Clear room context from bridge
         RoomContextBridge.ClearRoomContext();

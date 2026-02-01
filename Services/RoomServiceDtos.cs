@@ -15,6 +15,26 @@ public class RoomState
     public int CountdownDurationSeconds { get; set; } = 30;
     public int DefaultVetoPoints { get; set; }
     public List<RoomActionDto> RecentActions { get; set; } = new();
+    
+    /// <summary>
+    /// All movies available in the list for roulette display.
+    /// CRITICAL: Ordered deterministically (by AddedAt) for animation sync across clients.
+    /// </summary>
+    public List<RoomMovieDto> AvailableMovies { get; set; } = new();
+    
+    /// <summary>
+    /// Current roulette position as floating-point index.
+    /// 0 = first movie centered, 1 = second movie centered, 1.5 = between movies 1 and 2.
+    /// Wraps using modulo for infinite cyclic scrolling.
+    /// Updated by server and broadcast to all clients for synchronization.
+    /// </summary>
+    public double RoulettePosition { get; set; } = 0.0;
+    
+    /// <summary>
+    /// Timestamp when RoulettePosition was last updated (UTC).
+    /// Used to calculate animation velocity for smooth interpolation.
+    /// </summary>
+    public DateTime RoulettePositionUpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
 /// <summary>
@@ -32,13 +52,13 @@ public class RoomParticipantDto
 }
 
 /// <summary>
-/// Movie details for current candidate.
+/// Movie details for current candidate and roulette display.
 /// </summary>
 public class RoomMovieDto
 {
     public Guid MovieId { get; set; }
     public string Title { get; set; } = string.Empty;
-    public int ReleaseYear { get; set; }
+    public int? ReleaseYear { get; set; }
     public string? PosterPath { get; set; }
     public string? Genres { get; set; }
     public int? Runtime { get; set; }

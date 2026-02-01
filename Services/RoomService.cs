@@ -56,6 +56,23 @@ public class RoomService : IRoomService
         var currentCandidate = await GetCurrentCandidateAsync(roomId);
         var isWinner = await GetIsWinnerAsync(roomId);
         var countdown = await GetCountdownStateAsync(roomId);
+        
+        // Load all movies from the list for roulette display
+        // CRITICAL: Order by AddedAt to ensure deterministic order across all clients
+        var availableMovies = await _context.MovieListItems
+            .Where(item => item.MovieListId == room.ListId)
+            .OrderBy(item => item.AddedAt)  // Deterministic ordering for sync
+            .Include(item => item.Movie)
+            .Select(item => new RoomMovieDto
+            {
+                MovieId = item.Movie.MovieId,
+                Title = item.Movie.Title,
+                ReleaseYear = item.Movie.ReleaseYear,
+                PosterPath = item.Movie.PreviewImageUrl,
+                Genres = item.Movie.Genres,
+                Runtime = item.Movie.Runtime
+            })
+            .ToListAsync();
 
         return new RoomState
         {
@@ -79,6 +96,7 @@ public class RoomService : IRoomService
             CountdownEndsAt = countdown.EndsAt,
             CountdownDurationSeconds = DefaultCountdownDuration,
             DefaultVetoPoints = DefaultVetoPoints,
+            AvailableMovies = availableMovies,
             RecentActions = recentActions
                 .Select(a => new RoomActionDto
                 {
