@@ -488,16 +488,10 @@ namespace MoviePickerApp.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");
 
-                    b.Property<bool>("IsConnected")
-                        .HasColumnType("INTEGER");
-
                     b.Property<bool>("IsMaster")
                         .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("JoinedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("LastActivityAt")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("RoomId")
@@ -515,8 +509,6 @@ namespace MoviePickerApp.Migrations
                     b.HasIndex("RoomId");
 
                     b.HasIndex("UserId");
-
-                    b.HasIndex("RoomId", "IsConnected");
 
                     b.HasIndex("RoomId", "IsMaster");
 

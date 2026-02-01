@@ -119,7 +119,6 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasIndex(e => e.RoomId);
             entity.HasIndex(e => e.UserId);
             entity.HasIndex(e => new { e.RoomId, e.IsMaster });
-            entity.HasIndex(e => new { e.RoomId, e.IsConnected });
 
             // CHECK constraint for veto points
             entity.ToTable(t => t.HasCheckConstraint("CK_RoomParticipant_VetoPoints", "[VetoPointsRemaining] >= 0"));

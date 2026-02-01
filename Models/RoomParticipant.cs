@@ -40,16 +40,6 @@ public class RoomParticipant
     /// </summary>
     public DateTime JoinedAt { get; set; } = DateTime.UtcNow;
 
-    /// <summary>
-    /// Last activity timestamp
-    /// </summary>
-    public DateTime LastActivityAt { get; set; } = DateTime.UtcNow;
-
-    /// <summary>
-    /// Whether the participant is currently connected
-    /// </summary>
-    public bool IsConnected { get; set; } = true;
-
     // Navigation properties
     public virtual VotingRoom Room { get; set; } = null!;
     public virtual ApplicationUser? User { get; set; }

@@ -12,14 +12,16 @@ namespace MoviePickerApp.Hubs;
 public class VotingRoomHub : Hub<IVotingRoomHub>
 {
     private readonly IRoomService _roomService;
+    private readonly IRoomConnectionService _connectionService;
     private readonly ILogger<VotingRoomHub> _logger;
 
-    // Track which ConnectionId belongs to which participant
-    private static readonly Dictionary<string, (Guid RoomId, Guid ParticipantId)> _connections = new();
-
-    public VotingRoomHub(IRoomService roomService, ILogger<VotingRoomHub> logger)
+    public VotingRoomHub(
+        IRoomService roomService,
+        IRoomConnectionService connectionService,
+        ILogger<VotingRoomHub> logger)
     {
         _roomService = roomService;
+        _connectionService = connectionService;
         _logger = logger;
     }
 
@@ -33,24 +35,39 @@ public class VotingRoomHub : Hub<IVotingRoomHub>
     {
         try
         {
-            var userId = Context.UserIdentifier; // From [Authorize]
+            var userId = Context.UserIdentifier; // From [Authorize] (null if not authenticated)
             var state = await _roomService.JoinRoomAsync(roomId, displayName, userId);
 
-            // Track connection
-            var participant = state.Participants.First(p => p.DisplayName == displayName);
-            _connections[Context.ConnectionId] = (roomId, participant.ParticipantId);
+            // Find participant - prefer by userId if authenticated, otherwise by displayName
+            var participant = userId != null
+                ? state.Participants.FirstOrDefault(p => p.UserId == userId)
+                : state.Participants.FirstOrDefault(p => p.DisplayName == displayName);
+
+            if (participant == null)
+            {
+                throw new InvalidOperationException("Could not find participant after joining room");
+            }
+
+            // Track connection in-memory
+            _connectionService.AddConnection(Context.ConnectionId, roomId, participant.ParticipantId);
 
             // Add to SignalR group for room broadcasts
             await Groups.AddToGroupAsync(Context.ConnectionId, roomId.ToString());
 
-            // Notify others in room
-            await Clients.OthersInGroup(roomId.ToString())
-                .ParticipantJoined(displayName, participant.ParticipantId);
+            // Notify others in room ONLY if this is the first connection (not a second tab)
+            var connectionCount = _connectionService.GetConnectionCount(participant.ParticipantId);
+            if (connectionCount == 1)
+            {
+                await Clients.OthersInGroup(roomId.ToString())
+                    .ParticipantJoined(displayName, participant.ParticipantId);
+            }
 
             // Send current state to joining client
             await Clients.Caller.ReceiveRoomState(state);
 
-            _logger.LogInformation("Participant {DisplayName} joined room {RoomId}", displayName, roomId);
+            _logger.LogInformation(
+                "Participant {DisplayName} ({ParticipantId}) joined room {RoomId} - Connection {ConnectionId} (total connections: {ConnectionCount})",
+                displayName, participant.ParticipantId, roomId, Context.ConnectionId, connectionCount);
 
             return state;
         }
@@ -65,9 +82,12 @@ public class VotingRoomHub : Hub<IVotingRoomHub>
     /// <summary>
     /// Leave the voting room explicitly.
     /// Called when user navigates away or closes browser.
+    /// roomId parameter is ignored - we use ConnectionService to track which room the connection is in.
     /// </summary>
-    public async Task LeaveRoom()
+    public async Task LeaveRoom(string? roomId = null)
     {
+        // Note: roomId parameter is for client compatibility but not used
+        // We rely on ConnectionService which tracks roomId per connectionId
         await HandleDisconnect();
     }
 
@@ -79,34 +99,89 @@ public class VotingRoomHub : Hub<IVotingRoomHub>
 
     private async Task HandleDisconnect()
     {
-        if (!_connections.TryGetValue(Context.ConnectionId, out var connection))
+        var connectionInfo = _connectionService.GetConnectionInfo(Context.ConnectionId);
+        if (connectionInfo == null)
             return;
 
         try
         {
-            var (roomId, participantId) = connection;
-            var state = await _roomService.LeaveRoomAsync(roomId, participantId);
+            var (roomId, participantId) = connectionInfo.Value;
 
-            // Get participant name before removal (from state's recent action)
-            var leaveAction = state.RecentActions.FirstOrDefault(a => a.ActionType == "PARTICIPANT_LEFT");
-            var displayName = leaveAction?.InitiatorDisplayName ?? "Unknown";
-
-            // Notify others
-            await Clients.OthersInGroup(roomId.ToString())
-                .ParticipantLeft(displayName, participantId);
-
-            // Broadcast updated state (may have new master)
-            await Clients.Group(roomId.ToString()).ReceiveRoomState(state);
-
-            // Remove from group and tracking
+            // Remove this specific connection
+            _connectionService.RemoveConnection(Context.ConnectionId);
             await Groups.RemoveFromGroupAsync(Context.ConnectionId, roomId.ToString());
-            _connections.Remove(Context.ConnectionId);
 
-            _logger.LogInformation("Participant {ParticipantId} left room {RoomId}", participantId, roomId);
+            // Check if participant is still connected (other tabs open)
+            var stillConnected = _connectionService.IsParticipantConnected(participantId);
+            var remainingConnections = _connectionService.GetConnectionCount(participantId);
+
+            _logger.LogInformation(
+                "Connection {ConnectionId} disconnected from room {RoomId}. Participant {ParticipantId} has {RemainingConnections} remaining connections.",
+                Context.ConnectionId, roomId, participantId, remainingConnections);
+
+            // Only call LeaveRoom if participant is FULLY disconnected (all tabs closed)
+            if (!stillConnected)
+            {
+                try
+                {
+                    var state = await _roomService.LeaveRoomAsync(roomId, participantId);
+
+                    // Get participant name from recent action
+                    var leaveAction = state.RecentActions.FirstOrDefault(a => a.ActionType == "PARTICIPANT_LEFT");
+                    var displayName = leaveAction?.InitiatorDisplayName ?? "Unknown";
+
+                    // Notify others that participant has fully left
+                    await Clients.OthersInGroup(roomId.ToString())
+                        .ParticipantLeft(displayName, participantId);
+
+                    // Broadcast updated state (may have new master)
+                    await Clients.Group(roomId.ToString()).ReceiveRoomState(state);
+
+                    _logger.LogInformation(
+                        "Participant {DisplayName} ({ParticipantId}) fully disconnected and left room {RoomId}",
+                        displayName, participantId, roomId);
+                }
+                catch (Exception ex)
+                {
+                    // Log but don't throw - disconnect cleanup should not fail
+                    // This handles edge cases like room already deleted, participant already removed, etc.
+                    _logger.LogWarning(ex, 
+                        "Error during disconnect cleanup for participant {ParticipantId} in room {RoomId}. This is OK - may be duplicate disconnect or room already cleaned up.",
+                        participantId, roomId);
+                }
+            }
+            else
+            {
+                _logger.LogInformation(
+                    "Participant {ParticipantId} still has {RemainingConnections} active connection(s), not leaving room yet.",
+                    participantId, remainingConnections);
+            }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error handling disconnect for connection {ConnectionId}", Context.ConnectionId);
+        }
+    }
+
+    #endregion
+
+    #region Room State Queries
+
+    /// <summary>
+    /// Get current room state.
+    /// Used by clients to refresh state after reconnecting or for polling.
+    /// </summary>
+    public async Task<RoomState> GetRoomState(Guid roomId)
+    {
+        try
+        {
+            return await _roomService.GetRoomStateAsync(roomId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting room state for room {RoomId}", roomId);
+            await Clients.Caller.ReceiveError(ex.Message, "GetRoomState");
+            throw;
         }
     }
 
@@ -406,11 +481,12 @@ public class VotingRoomHub : Hub<IVotingRoomHub>
 
     private (Guid RoomId, Guid ParticipantId) GetConnectionInfo()
     {
-        if (!_connections.TryGetValue(Context.ConnectionId, out var connection))
+        var connectionInfo = _connectionService.GetConnectionInfo(Context.ConnectionId);
+        if (connectionInfo == null)
         {
             throw new InvalidOperationException("Not connected to a room. Call JoinRoom first.");
         }
-        return connection;
+        return connectionInfo.Value;
     }
 
     #endregion

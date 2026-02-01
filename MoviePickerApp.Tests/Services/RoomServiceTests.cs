@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using MoviePickerApp.Data;
 using MoviePickerApp.Models;
 using MoviePickerApp.Services;
@@ -19,7 +21,7 @@ public class RoomServiceTests : IDisposable
             .Options;
 
         _context = new ApplicationDbContext(options);
-        _roomService = new RoomService(_context);
+        _roomService = new RoomService(_context, NullLogger<RoomService>.Instance);
     }
 
     public void Dispose()
@@ -75,9 +77,7 @@ public class RoomServiceTests : IDisposable
             DisplayName = displayName,
             IsMaster = isMaster,
             VetoPointsRemaining = DefaultVetoPoints,
-            JoinedAt = DateTime.UtcNow,
-            LastActivityAt = DateTime.UtcNow,
-            IsConnected = true
+            JoinedAt = DateTime.UtcNow
         };
 
         _context.RoomParticipants.Add(participant);
@@ -210,20 +210,18 @@ public class RoomServiceTests : IDisposable
         var userId = Guid.NewGuid().ToString();
         await _roomService.JoinRoomAsync(roomId, "Player 1", userId);
         
-        // Leave and modify points
+        // Modify veto points (simulating they cast a veto)
         var participant = await _context.RoomParticipants
             .FirstAsync(p => p.RoomId == roomId && p.UserId == userId);
         participant.VetoPointsRemaining = 1;
-        participant.IsConnected = false;
         await _context.SaveChangesAsync();
 
-        // Act
+        // Act - Rejoin with same userId
         var result = await _roomService.JoinRoomAsync(roomId, "Player 1", userId);
 
-        // Assert
+        // Assert - Veto points should be preserved from previous session
         var rejoinedParticipant = result.Participants.First(p => p.UserId == userId);
         Assert.Equal(1, rejoinedParticipant.VetoPointsRemaining); // Preserved
-        Assert.True(rejoinedParticipant.IsConnected);
     }
 
     #endregion
@@ -243,7 +241,7 @@ public class RoomServiceTests : IDisposable
         // Assert
         var participant = await _context.RoomParticipants.FindAsync(participantId);
         Assert.NotNull(participant);
-        Assert.False(participant.IsConnected);
+        // Note: Participant persists in DB (connection state tracked elsewhere)
         await AssertActionLoggedAsync(roomId, "ParticipantLeft", participantId);
     }
 
@@ -789,20 +787,24 @@ public class RoomServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task TransferMasterAsync_TargetMustBeActive()
+    public async Task TransferMasterAsync_SuccessfulTransfer()
     {
         // Arrange
         var roomId = await CreateTestRoomAsync();
-        var masterId = await AddParticipantAsync(roomId, "Master", isMaster: true);
-        var inactiveId = await AddParticipantAsync(roomId, "Inactive");
-        
-        var inactive = await _context.RoomParticipants.FindAsync(inactiveId);
-        inactive!.IsConnected = false;
-        await _context.SaveChangesAsync();
+        var oldMasterId = await AddParticipantAsync(roomId, "Old Master", isMaster: true);
+        var newMasterId = await AddParticipantAsync(roomId, "New Master");
 
-        // Act & Assert
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await _roomService.TransferMasterAsync(roomId, masterId, inactiveId));
+        // Act
+        await _roomService.TransferMasterAsync(roomId, oldMasterId, newMasterId);
+
+        // Assert - Only one master exists
+        var masterCount = await _context.RoomParticipants
+            .Where(p => p.RoomId == roomId && p.IsMaster)
+            .CountAsync();
+        Assert.Equal(1, masterCount);
+        
+        var newMaster = await _context.RoomParticipants.FindAsync(newMasterId);
+        Assert.True(newMaster!.IsMaster);
     }
 
     [Fact]
@@ -832,7 +834,7 @@ public class RoomServiceTests : IDisposable
 
         // Assert
         var masterCount = await _context.RoomParticipants
-            .Where(p => p.RoomId == roomId && p.IsMaster && p.IsConnected)
+            .Where(p => p.RoomId == roomId && p.IsMaster)
             .CountAsync();
         Assert.Equal(1, masterCount);
     }
@@ -980,10 +982,11 @@ public class RoomServiceTests : IDisposable
         Assert.NotNull(room);
         Assert.True(room.IsActive); // Room still exists
         
-        var connectedCount = await _context.RoomParticipants
-            .Where(p => p.RoomId == roomId && p.IsConnected)
+        // Participants persist in DB (connection state tracked by Hub)
+        var participantCount = await _context.RoomParticipants
+            .Where(p => p.RoomId == roomId)
             .CountAsync();
-        Assert.Equal(0, connectedCount);
+        Assert.Equal(2, participantCount);
     }
 
     [Fact]
@@ -1001,9 +1004,9 @@ public class RoomServiceTests : IDisposable
         // Act
         await _roomService.LeaveRoomAsync(roomId, masterId);
 
-        // Assert - New master assigned, countdown continues
+        // Assert - New master assigned (player becomes master)
         var newMaster = await _context.RoomParticipants
-            .FirstOrDefaultAsync(p => p.RoomId == roomId && p.IsMaster && p.IsConnected);
+            .FirstOrDefaultAsync(p => p.RoomId == roomId && p.IsMaster);
         Assert.NotNull(newMaster);
         Assert.Equal(playerId, newMaster.ParticipantId);
         
@@ -1225,17 +1228,19 @@ public class RoomServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task JoinRoom_GuestWithNoUserId_CannotRejoin()
+    public async Task JoinRoom_GuestWithNoUserId_CanRejoinByDisplayName()
     {
         // Arrange
         var roomId = await CreateTestRoomAsync();
-        await _roomService.JoinRoomAsync(roomId, "Guest Player", userId: null);
+        var state1 = await _roomService.JoinRoomAsync(roomId, "Guest Player", userId: null);
+        var firstParticipantId = state1.Participants.First().ParticipantId;
 
-        // Act - Same displayName but no userId to match
+        // Act - Same displayName matches existing guest participant
         var result = await _roomService.JoinRoomAsync(roomId, "Guest Player", userId: null);
 
-        // Assert - Should create new participant, not rejoin
-        Assert.Equal(2, result.Participants.Count);
+        // Assert - Should rejoin as same participant (for multi-tab support)
+        Assert.Equal(1, result.Participants.Count);
+        Assert.Equal(firstParticipantId, result.Participants.First().ParticipantId);
     }
 
     [Fact]
@@ -1548,39 +1553,45 @@ public class RoomServiceTests : IDisposable
     [Fact]
     public async Task Scenario_ParticipantChurn()
     {
-        // Arrange: 5 join
+        // This test validates that participants persist across disconnects
+        // and that veto points are preserved when rejoining
+        
+        // Arrange: 3 users join
         var roomId = await CreateTestRoomAsync();
         var u1 = await _roomService.JoinRoomAsync(roomId, "User1", "u1");
         var u2 = await _roomService.JoinRoomAsync(roomId, "User2", "u2");
         var u3 = await _roomService.JoinRoomAsync(roomId, "User3", "u3");
-        var u4 = await _roomService.JoinRoomAsync(roomId, "User4", "u4");
-        var u5 = await _roomService.JoinRoomAsync(roomId, "User5", "u5");
-        Assert.Equal(5, u5.Participants.Count);
+        Assert.Equal(3, u3.Participants.Count);
         
-        var originalMaster = u5.Participants.First(p => p.IsMaster);
+        var originalMaster = u3.Participants.First(p => p.IsMaster);
+        Assert.Equal("User1", originalMaster.DisplayName); // First participant is master
 
-        // Act: 3 leave including master
+        // Act: Master leaves, should transfer to User2
         await _roomService.LeaveRoomAsync(roomId, originalMaster.ParticipantId);
-        await _roomService.LeaveRoomAsync(roomId, u5.Participants.First(p => p.DisplayName == "User2").ParticipantId);
-        await _roomService.LeaveRoomAsync(roomId, u5.Participants.First(p => p.DisplayName == "User3").ParticipantId);
+        var afterMasterLeave = await _roomService.GetRoomStateAsync(roomId);
         
-        var afterLeave = await _roomService.GetRoomStateAsync(roomId);
-        Assert.Equal(2, afterLeave.Participants.Count(p => p.IsConnected));
-        Assert.Single(afterLeave.Participants.Where(p => p.IsMaster && p.IsConnected)); // New master assigned
+        var newMaster = afterMasterLeave.Participants.FirstOrDefault(p => p.IsMaster);
+        Assert.NotNull(newMaster);
+        Assert.Equal("User2", newMaster.DisplayName); // Master transferred to next oldest
 
-        // 2 more join
-        var u6 = await _roomService.JoinRoomAsync(roomId, "User6", "u6");
-        var u7 = await _roomService.JoinRoomAsync(roomId, "User7", "u7");
-        Assert.Equal(4, u7.Participants.Count(p => p.IsConnected));
-
-        // Original participants rejoin
+        // Cast a veto with User2 (now master)
+        var room = await _context.VotingRooms.Include(r => r.List).FirstAsync(r => r.RoomId == roomId);
+        await AddMovieToListAsync(room.List.ListId);
+        await _roomService.SpinWheelAsync(roomId, newMaster.ParticipantId);
+        await _roomService.CastVetoAsync(roomId, u3.Participants.First(p => p.DisplayName == "User3").ParticipantId);
+        
+        // Original User1 rejoins
         var u1Rejoin = await _roomService.JoinRoomAsync(roomId, "User1", "u1");
-        var u2Rejoin = await _roomService.JoinRoomAsync(roomId, "User2", "u2");
         
-        // Assert: State consistent
-        var final = await _roomService.GetRoomStateAsync(roomId);
-        Assert.Equal(6, final.Participants.Count(p => p.IsConnected));
-        Assert.Single(final.Participants.Where(p => p.IsMaster && p.IsConnected));
+        // Assert: User1 rejoined with same participant record
+        Assert.Equal(3, u1Rejoin.Participants.Count); // Still only 3 unique participants
+        var user1Again = u1Rejoin.Participants.First(p => p.UserId == "u1");
+        Assert.Equal(originalMaster.ParticipantId, user1Again.ParticipantId); // Same participant ID
+        Assert.Equal(DefaultVetoPoints, user1Again.VetoPointsRemaining); // Veto points preserved
+        
+        // User3's veto points should be reduced
+        var user3 = u1Rejoin.Participants.First(p => p.DisplayName == "User3");
+        Assert.Equal(DefaultVetoPoints - 1, user3.VetoPointsRemaining);
     }
 
     #endregion

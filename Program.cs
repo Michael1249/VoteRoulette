@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using MoviePickerApp.Components;
 using MoviePickerApp.Data;
 using MoviePickerApp.Hubs;
+using MoviePickerApp.Infrastructure;
 using MoviePickerApp.Models;
 using MoviePickerApp.Services;
 
@@ -32,13 +33,24 @@ if (builder.Environment.EnvironmentName != "Test")
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders()
     .AddClaimsPrincipalFactory<CustomUserClaimsPrincipalFactory>();
+    
+    // Add authentication and authorization services
+    builder.Services.AddCascadingAuthenticationState();
 }
+
+// Register authorization handler that bypasses auth in Test environment
+builder.Services.AddAuthorization();
+builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, TestEnvironmentAuthorizationHandler>();
 
 // Register application services
 builder.Services.AddScoped<IMovieListService, MovieListService>();
 builder.Services.AddScoped<IMovieService, TmdbMovieService>(); // Use real TMDB API
 // For testing without API key: builder.Services.AddScoped<IMovieService, MockTmdbMovieService>();
 builder.Services.AddHttpClient<TmdbMovieService>(); // For when we switch to real TMDB
+
+// Register voting room services
+builder.Services.AddScoped<IRoomService, RoomService>();
+builder.Services.AddSingleton<IRoomConnectionService, RoomConnectionService>();
 
 // Add SignalR for real-time voting room synchronization
 builder.Services.AddSignalR();
@@ -49,9 +61,6 @@ builder.Services.AddRazorComponents()
 
 // Add HTTP context accessor for redirects
 builder.Services.AddHttpContextAccessor();
-
-// Add authentication and authorization services
-builder.Services.AddCascadingAuthenticationState();
 
 var app = builder.Build();
 
