@@ -16,13 +16,13 @@ public interface IRoomService
     /// Adds a participant to a room. First participant becomes master.
     /// If userId matches existing participant, reactivates them.
     /// </summary>
-    Task<RoomState> JoinRoomAsync(Guid roomId, string displayName, string? userId);
+    Task<RoomState> JoinRoomAsync(Guid roomId, string displayName, string? userId, string connectionId);
 
     /// <summary>
     /// Marks participant as disconnected. If master leaves, transfers role to
     /// next longest-tenured active participant.
     /// </summary>
-    Task<RoomState> LeaveRoomAsync(Guid roomId, Guid participantId);
+    Task<RoomState> LeaveRoomAsync(Guid roomId, Guid participantId, string connectionId);
 
     /// <summary>
     /// [Master Only] Selects random movie from list as new candidate.

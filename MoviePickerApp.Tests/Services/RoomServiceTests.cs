@@ -172,7 +172,7 @@ public class RoomServiceTests : IDisposable
         var roomId = await CreateTestRoomAsync();
 
         // Act
-        var result = await _roomService.JoinRoomAsync(roomId, "Player 1", userId: null);
+        var result = await _roomService.JoinRoomAsync(roomId, "Player 1", userId: null, Guid.NewGuid().ToString());
 
         // Assert
         Assert.NotNull(result);
@@ -193,7 +193,7 @@ public class RoomServiceTests : IDisposable
         await AddParticipantAsync(roomId, "Player 1", isMaster: true);
 
         // Act
-        var result = await _roomService.JoinRoomAsync(roomId, "Player 2", userId: null);
+        var result = await _roomService.JoinRoomAsync(roomId, "Player 2", userId: null, Guid.NewGuid().ToString());
 
         // Assert
         Assert.Equal(2, result.Participants.Count);
@@ -208,7 +208,7 @@ public class RoomServiceTests : IDisposable
         // Arrange
         var roomId = await CreateTestRoomAsync();
         var userId = Guid.NewGuid().ToString();
-        await _roomService.JoinRoomAsync(roomId, "Player 1", userId);
+        await _roomService.JoinRoomAsync(roomId, "Player 1", userId, Guid.NewGuid().ToString());
         
         // Modify veto points (simulating they cast a veto)
         var participant = await _context.RoomParticipants
@@ -217,7 +217,7 @@ public class RoomServiceTests : IDisposable
         await _context.SaveChangesAsync();
 
         // Act - Rejoin with same userId
-        var result = await _roomService.JoinRoomAsync(roomId, "Player 1", userId);
+        var result = await _roomService.JoinRoomAsync(roomId, "Player 1", userId, Guid.NewGuid().ToString());
 
         // Assert - Veto points should be preserved from previous session
         var rejoinedParticipant = result.Participants.First(p => p.UserId == userId);
@@ -236,7 +236,7 @@ public class RoomServiceTests : IDisposable
         var participantId = await AddParticipantAsync(roomId, "Player 1");
 
         // Act
-        var result = await _roomService.LeaveRoomAsync(roomId, participantId);
+        var result = await _roomService.LeaveRoomAsync(roomId, participantId, Guid.NewGuid().ToString());
 
         // Assert
         var participant = await _context.RoomParticipants.FindAsync(participantId);
@@ -254,7 +254,7 @@ public class RoomServiceTests : IDisposable
         var player2Id = await AddParticipantAsync(roomId, "Player 2");
 
         // Act
-        var result = await _roomService.LeaveRoomAsync(roomId, masterId);
+        var result = await _roomService.LeaveRoomAsync(roomId, masterId, Guid.NewGuid().ToString());
 
         // Assert
         var newMaster = await _context.RoomParticipants.FindAsync(player2Id);
@@ -974,8 +974,8 @@ public class RoomServiceTests : IDisposable
         var playerId = await AddParticipantAsync(roomId, "Player");
 
         // Act
-        await _roomService.LeaveRoomAsync(roomId, masterId);
-        await _roomService.LeaveRoomAsync(roomId, playerId);
+        await _roomService.LeaveRoomAsync(roomId, masterId, Guid.NewGuid().ToString());
+        await _roomService.LeaveRoomAsync(roomId, playerId, Guid.NewGuid().ToString());
 
         // Assert
         var room = await _context.VotingRooms.FindAsync(roomId);
@@ -1002,7 +1002,7 @@ public class RoomServiceTests : IDisposable
         await _roomService.StartCountdownAsync(roomId, masterId, durationSeconds: 10);
 
         // Act
-        await _roomService.LeaveRoomAsync(roomId, masterId);
+        await _roomService.LeaveRoomAsync(roomId, masterId, Guid.NewGuid().ToString());
 
         // Assert - New master assigned (player becomes master)
         var newMaster = await _context.RoomParticipants
@@ -1232,11 +1232,11 @@ public class RoomServiceTests : IDisposable
     {
         // Arrange
         var roomId = await CreateTestRoomAsync();
-        var state1 = await _roomService.JoinRoomAsync(roomId, "Guest Player", userId: null);
+        var state1 = await _roomService.JoinRoomAsync(roomId, "Guest Player", userId: null, Guid.NewGuid().ToString());
         var firstParticipantId = state1.Participants.First().ParticipantId;
 
         // Act - Same displayName matches existing guest participant
-        var result = await _roomService.JoinRoomAsync(roomId, "Guest Player", userId: null);
+        var result = await _roomService.JoinRoomAsync(roomId, "Guest Player", userId: null, Guid.NewGuid().ToString());
 
         // Assert - Should rejoin as same participant (for multi-tab support)
         Assert.Equal(1, result.Participants.Count);
@@ -1270,11 +1270,11 @@ public class RoomServiceTests : IDisposable
         var room = await _context.VotingRooms.Include(r => r.List).FirstAsync(r => r.RoomId == roomId);
         await AddMovieToListAsync(room.List.ListId, "Die Hard");
         
-        var user1 = await _roomService.JoinRoomAsync(roomId, "Alice", "user1");
-        var user2 = await _roomService.JoinRoomAsync(roomId, "Bob", "user2");
-        var user3 = await _roomService.JoinRoomAsync(roomId, "Carol", "user3");
-        var user4 = await _roomService.JoinRoomAsync(roomId, "Dave", "user4");
-        var user5 = await _roomService.JoinRoomAsync(roomId, "Eve", "user5");
+        var user1 = await _roomService.JoinRoomAsync(roomId, "Alice", "user1", Guid.NewGuid().ToString());
+        var user2 = await _roomService.JoinRoomAsync(roomId, "Bob", "user2", Guid.NewGuid().ToString());
+        var user3 = await _roomService.JoinRoomAsync(roomId, "Carol", "user3", Guid.NewGuid().ToString());
+        var user4 = await _roomService.JoinRoomAsync(roomId, "Dave", "user4", Guid.NewGuid().ToString());
+        var user5 = await _roomService.JoinRoomAsync(roomId, "Eve", "user5", Guid.NewGuid().ToString());
         
         Assert.Equal(5, user5.Participants.Count);
         var masterId = user5.Participants.First(p => p.IsMaster).ParticipantId;
@@ -1313,9 +1313,9 @@ public class RoomServiceTests : IDisposable
         var room = await _context.VotingRooms.Include(r => r.List).FirstAsync(r => r.RoomId == roomId);
         await AddMovieToListAsync(room.List.ListId, "Bad Movie");
         
-        var master = await _roomService.JoinRoomAsync(roomId, "Master", "m1");
-        var player1 = await _roomService.JoinRoomAsync(roomId, "Player1", "p1");
-        var player2 = await _roomService.JoinRoomAsync(roomId, "Player2", "p2");
+        var master = await _roomService.JoinRoomAsync(roomId, "Master", "m1", Guid.NewGuid().ToString());
+        var player1 = await _roomService.JoinRoomAsync(roomId, "Player1", "p1", Guid.NewGuid().ToString());
+        var player2 = await _roomService.JoinRoomAsync(roomId, "Player2", "p2", Guid.NewGuid().ToString());
         var masterId = master.Participants.First(p => p.IsMaster).ParticipantId;
         var playerId = player1.Participants.First(p => p.DisplayName == "Player1").ParticipantId;
 
@@ -1362,9 +1362,9 @@ public class RoomServiceTests : IDisposable
         await AddMovieToListAsync(room.List.ListId, "Movie D");
         await AddMovieToListAsync(room.List.ListId, "Movie E");
         
-        var master = await _roomService.JoinRoomAsync(roomId, "Master", "m1");
-        var player1 = await _roomService.JoinRoomAsync(roomId, "Player1", "p1");
-        var player2 = await _roomService.JoinRoomAsync(roomId, "Player2", "p2");
+        var master = await _roomService.JoinRoomAsync(roomId, "Master", "m1", Guid.NewGuid().ToString());
+        var player1 = await _roomService.JoinRoomAsync(roomId, "Player1", "p1", Guid.NewGuid().ToString());
+        var player2 = await _roomService.JoinRoomAsync(roomId, "Player2", "p2", Guid.NewGuid().ToString());
         var masterId = master.Participants.First(p => p.IsMaster).ParticipantId;
         var player1Id = player1.Participants.First(p => p.DisplayName == "Player1").ParticipantId;
         var player2Id = player2.Participants.First(p => p.DisplayName == "Player2").ParticipantId;
@@ -1407,8 +1407,8 @@ public class RoomServiceTests : IDisposable
         var room = await _context.VotingRooms.Include(r => r.List).FirstAsync(r => r.RoomId == roomId);
         await AddMovieToListAsync(room.List.ListId);
         
-        var master = await _roomService.JoinRoomAsync(roomId, "Master", "m1");
-        var player = await _roomService.JoinRoomAsync(roomId, "Player", "p1");
+        var master = await _roomService.JoinRoomAsync(roomId, "Master", "m1", Guid.NewGuid().ToString());
+        var player = await _roomService.JoinRoomAsync(roomId, "Player", "p1", Guid.NewGuid().ToString());
         var oldMasterId = master.Participants.First(p => p.IsMaster).ParticipantId;
         var playerId = player.Participants.First(p => p.DisplayName == "Player").ParticipantId;
 
@@ -1444,8 +1444,8 @@ public class RoomServiceTests : IDisposable
         await AddMovieToListAsync(room.List.ListId, "Movie 3");
         await AddMovieToListAsync(room.List.ListId, "Movie 4");
         
-        var master = await _roomService.JoinRoomAsync(roomId, "Master", "m1");
-        var player = await _roomService.JoinRoomAsync(roomId, "PlayerA", "p1");
+        var master = await _roomService.JoinRoomAsync(roomId, "Master", "m1", Guid.NewGuid().ToString());
+        var player = await _roomService.JoinRoomAsync(roomId, "PlayerA", "p1", Guid.NewGuid().ToString());
         var masterId = master.Participants.First(p => p.IsMaster).ParticipantId;
         var playerAId = player.Participants.First(p => p.DisplayName == "PlayerA").ParticipantId;
 
@@ -1558,16 +1558,16 @@ public class RoomServiceTests : IDisposable
         
         // Arrange: 3 users join
         var roomId = await CreateTestRoomAsync();
-        var u1 = await _roomService.JoinRoomAsync(roomId, "User1", "u1");
-        var u2 = await _roomService.JoinRoomAsync(roomId, "User2", "u2");
-        var u3 = await _roomService.JoinRoomAsync(roomId, "User3", "u3");
+        var u1 = await _roomService.JoinRoomAsync(roomId, "User1", "u1", Guid.NewGuid().ToString());
+        var u2 = await _roomService.JoinRoomAsync(roomId, "User2", "u2", Guid.NewGuid().ToString());
+        var u3 = await _roomService.JoinRoomAsync(roomId, "User3", "u3", Guid.NewGuid().ToString());
         Assert.Equal(3, u3.Participants.Count);
         
         var originalMaster = u3.Participants.First(p => p.IsMaster);
         Assert.Equal("User1", originalMaster.DisplayName); // First participant is master
 
         // Act: Master leaves, should transfer to User2
-        await _roomService.LeaveRoomAsync(roomId, originalMaster.ParticipantId);
+        await _roomService.LeaveRoomAsync(roomId, originalMaster.ParticipantId, Guid.NewGuid().ToString());
         var afterMasterLeave = await _roomService.GetRoomStateAsync(roomId);
         
         var newMaster = afterMasterLeave.Participants.FirstOrDefault(p => p.IsMaster);
@@ -1581,7 +1581,7 @@ public class RoomServiceTests : IDisposable
         await _roomService.CastVetoAsync(roomId, u3.Participants.First(p => p.DisplayName == "User3").ParticipantId);
         
         // Original User1 rejoins
-        var u1Rejoin = await _roomService.JoinRoomAsync(roomId, "User1", "u1");
+        var u1Rejoin = await _roomService.JoinRoomAsync(roomId, "User1", "u1", Guid.NewGuid().ToString());
         
         // Assert: User1 rejoined with same participant record
         Assert.Equal(3, u1Rejoin.Participants.Count); // Still only 3 unique participants
@@ -1595,4 +1595,182 @@ public class RoomServiceTests : IDisposable
     }
 
     #endregion
+
+    #region Connection State Tests
+
+    [Fact]
+    public async Task GetRoomStateAsync_WithConnectionService_PopulatesIsConnected()
+    {
+        // Arrange
+        var mockConnectionService = new Moq.Mock<IRoomConnectionService>();
+        var roomId = await CreateTestRoomAsync();
+        var participant1Id = await AddParticipantAsync(roomId, "Alice", isMaster: true);
+        var participant2Id = await AddParticipantAsync(roomId, "Bob");
+        var participant3Id = await AddParticipantAsync(roomId, "Charlie");
+
+        // Setup: Alice and Charlie are connected, Bob is not
+        mockConnectionService.Setup(x => x.IsParticipantConnected(participant1Id)).Returns(true);
+        mockConnectionService.Setup(x => x.IsParticipantConnected(participant2Id)).Returns(false);
+        mockConnectionService.Setup(x => x.IsParticipantConnected(participant3Id)).Returns(true);
+
+        // Create RoomService with mocked connection service
+        var roomServiceWithConnection = new RoomService(_context, NullLogger<RoomService>.Instance, mockConnectionService.Object);
+
+        // Act
+        var state = await roomServiceWithConnection.GetRoomStateAsync(roomId);
+
+        // Assert
+        Assert.Equal(3, state.Participants.Count);
+        
+        var alice = state.Participants.First(p => p.DisplayName == "Alice");
+        var bob = state.Participants.First(p => p.DisplayName == "Bob");
+        var charlie = state.Participants.First(p => p.DisplayName == "Charlie");
+        
+        Assert.True(alice.IsConnected, "Alice should be connected");
+        Assert.False(bob.IsConnected, "Bob should not be connected");
+        Assert.True(charlie.IsConnected, "Charlie should be connected");
+        
+        // Verify connection service was called for each participant
+        mockConnectionService.Verify(x => x.IsParticipantConnected(participant1Id), Moq.Times.Once);
+        mockConnectionService.Verify(x => x.IsParticipantConnected(participant2Id), Moq.Times.Once);
+        mockConnectionService.Verify(x => x.IsParticipantConnected(participant3Id), Moq.Times.Once);
+    }
+
+    [Fact]
+    public async Task GetRoomStateAsync_WithoutConnectionService_IsConnectedDefaultsToFalse()
+    {
+        // Arrange
+        var roomId = await CreateTestRoomAsync();
+        await AddParticipantAsync(roomId, "Alice", isMaster: true);
+        await AddParticipantAsync(roomId, "Bob");
+
+        // Act - using the existing _roomService without connection service
+        var state = await _roomService.GetRoomStateAsync(roomId);
+
+        // Assert - all should default to false when connection service is not provided
+        Assert.All(state.Participants, p => Assert.False(p.IsConnected));
+    }
+
+    [Fact]
+    public async Task JoinRoomAsync_WithExistingList_CreatesRoomWith1To1Relationship()
+    {
+        // Arrange - create a MovieList that should be used for room creation
+        var userId = Guid.NewGuid().ToString();
+        var listId = Guid.NewGuid();
+        
+        var user = new ApplicationUser
+        {
+            Id = userId,
+            UserName = "user@test.com",
+            Email = "user@test.com",
+            DisplayName = "Test User"
+        };
+        
+        var list = new MovieList
+        {
+            ListId = listId,
+            OwnerId = userId,
+            Title = "Existing List",
+            CreatedAt = DateTime.UtcNow
+        };
+        
+        _context.Users.Add(user);
+        _context.MovieLists.Add(list);
+        await _context.SaveChangesAsync();
+
+        // Act - join room using the listId as roomId (1:1 architecture)
+        var roomState = await _roomService.JoinRoomAsync(listId, "Test User", userId, Guid.NewGuid().ToString());
+
+        // Assert
+        Assert.NotNull(roomState);
+        Assert.Single(roomState.Participants);
+        
+        // Verify room was created with correct 1:1 relationship
+        var room = await _context.VotingRooms
+            .FirstOrDefaultAsync(r => r.RoomId == listId);
+        
+        Assert.NotNull(room);
+        Assert.Equal(listId, room.RoomId); // RoomId should equal the listId
+        Assert.Equal(listId, room.ListId);  // ListId should also equal the listId (1:1)
+        
+        // Verify no orphan lists were created
+        var allLists = await _context.MovieLists.ToListAsync();
+        Assert.Single(allLists); // Should only have the original list
+        Assert.Equal("Existing List", allLists[0].Title); // Should be our original list, not "Room xyz"
+    }
+
+    [Fact]
+    public async Task JoinRoomAsync_WithNonexistentList_ThrowsException()
+    {
+        // Arrange - use a random GUID that doesn't exist in database
+        var nonexistentListId = Guid.NewGuid();
+        var userId = Guid.NewGuid().ToString();
+
+        // Act & Assert - should throw InvalidOperationException
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await _roomService.JoinRoomAsync(nonexistentListId, "Test User", userId, Guid.NewGuid().ToString())
+        );
+        
+        Assert.Contains("not found", exception.Message, StringComparison.OrdinalIgnoreCase);
+        
+        // Verify no room or orphan list was created
+        var rooms = await _context.VotingRooms.ToListAsync();
+        Assert.Empty(rooms);
+        
+        var lists = await _context.MovieLists.ToListAsync();
+        Assert.Empty(lists); // No orphan lists created
+    }
+
+    [Fact]
+    public async Task JoinRoomAsync_RejoinExistingRoom_DoesNotCreateDuplicate()
+    {
+        // Arrange: Create a list and an existing room with 1:1 relationship
+        var listId = Guid.NewGuid();
+        var list = new MovieList
+        {
+            ListId = listId,
+            OwnerId = "user1",
+            Title = "Existing List",
+            CreatedAt = DateTime.UtcNow
+        };
+        _context.MovieLists.Add(list);
+        
+        var existingRoom = new VotingRoom
+        {
+            RoomId = listId,  // 1:1 relationship
+            ListId = listId,
+            RoomCode = listId.ToString().Substring(0, 6).ToUpper(),
+            CreatedAt = DateTime.UtcNow,
+            IsActive = true
+        };
+        _context.VotingRooms.Add(existingRoom);
+        await _context.SaveChangesAsync();
+        
+        // Act: Try to join the same room again (simulates user clicking list tile again)
+        var roomState = await _roomService.JoinRoomAsync(listId, "User Two", "user2", Guid.NewGuid().ToString());
+        
+        // Assert: Should successfully join existing room
+        Assert.NotNull(roomState);
+        Assert.Equal(listId, roomState.RoomId);
+        
+        // Verify participant was added to the existing room
+        var participants = await _context.RoomParticipants.Where(p => p.RoomId == listId).ToListAsync();
+        Assert.Single(participants);
+        Assert.Equal("User Two", participants[0].DisplayName);
+        
+        // Verify no duplicate rooms were created (still only 1 room)
+        var rooms = await _context.VotingRooms.ToListAsync();
+        Assert.Single(rooms);
+        Assert.Equal(listId, rooms[0].RoomId);
+        Assert.Equal(listId, rooms[0].ListId); // 1:1 relationship preserved
+        
+        // Verify only one list exists (no orphans)
+        var lists = await _context.MovieLists.ToListAsync();
+        Assert.Single(lists);
+        Assert.Equal(listId, lists[0].ListId);
+        Assert.Equal("Existing List", lists[0].Title); // Original list preserved
+    }
+
+    #endregion
 }
+

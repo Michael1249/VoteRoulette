@@ -331,5 +331,43 @@ public class VotingRoomHubIntegrationTests : IClassFixture<WebApplicationFactory
         await alice2.StopAsync();
     }
 
+    [Fact]
+    public async Task JoinRoom_ViaHub_SetsIsConnectedTrue()
+    {
+        // ARRANGE: Create test list and room
+        var roomService = _factory.Services.GetRequiredService<IRoomService>();
+        
+        // Create list first
+        var list = new MovieList
+        {
+            ListId = _testRoomId,
+            OwnerId = TestUserId1,
+            Title = "Test List",
+            CreatedAt = DateTime.UtcNow
+        };
+        _dbContext.MovieLists.Add(list);
+        await _dbContext.SaveChangesAsync();
+        
+        // ACT: Connect via SignalR hub (simulates real web UI flow)
+        var connection = CreateConnection(TestUserId1, "Alice");
+        await connection.StartAsync();
+        var joinState = await connection.InvokeAsync<RoomState>("JoinRoom", _testRoomId, "Alice");
+        
+        // Give connection service time to register
+        await Task.Delay(100);
+        
+        // Get room state via service (simulates GetRoomStateAsync call)
+        var roomState = await roomService.GetRoomStateAsync(_testRoomId);
+        
+        // ASSERT: Participant shows as connected
+        roomState.Participants.Should().HaveCount(1, "one participant joined");
+        var alice = roomState.Participants.First();
+        alice.DisplayName.Should().Be("Alice");
+        alice.IsConnected.Should().BeTrue("participant connected via SignalR hub");
+        
+        // CLEANUP
+        await connection.StopAsync();
+    }
+
     #endregion
 }

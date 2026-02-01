@@ -10,16 +10,24 @@ public class RoomService : IRoomService
 {
     private readonly ApplicationDbContext _context;
     private readonly ILogger<RoomService> _logger;
+    private readonly IRoomConnectionService? _connectionService;
+    private readonly IRoomNotificationService? _notificationService;
     private const int DefaultVetoPoints = 3;
     private const int DefaultCountdownDuration = 30; // seconds
     
     // Lock for participant creation to prevent GUID collisions in high-concurrency scenarios
     private static readonly object _participantCreationLock = new object();
 
-    public RoomService(ApplicationDbContext context, ILogger<RoomService> logger)
+    public RoomService(
+        ApplicationDbContext context, 
+        ILogger<RoomService> logger, 
+        IRoomConnectionService? connectionService = null,
+        IRoomNotificationService? notificationService = null)
     {
         _context = context;
         _logger = logger;
+        _connectionService = connectionService;
+        _notificationService = notificationService;
     }
 
     public async Task<RoomState> GetRoomStateAsync(Guid roomId)
@@ -27,14 +35,23 @@ public class RoomService : IRoomService
         var room = await _context.VotingRooms
             .Include(r => r.List)
             .Include(r => r.Participants)
-            .Include(r => r.CastedVetos.Where(v => v.IsActive))
+            .Include(r => r.CastedVetos)
                 .ThenInclude(v => v.Movie)
-            .Include(r => r.RoomActions.OrderByDescending(a => a.OccurredAt).Take(20))
-                .ThenInclude(a => a.Initiator)
             .FirstOrDefaultAsync(r => r.RoomId == roomId);
 
         if (room == null)
             throw new InvalidOperationException("Room not found");
+
+        // Filter active vetos in memory (SQLite doesn't support filtered includes)
+        var activeVetos = room.CastedVetos.Where(v => v.IsActive).ToList();
+
+        // Load recent actions separately (SQLite doesn't support filtered includes with Take)
+        var recentActions = await _context.RoomActions
+            .Where(a => a.RoomId == roomId)
+            .OrderByDescending(a => a.OccurredAt)
+            .Take(20)
+            .Include(a => a.Initiator)
+            .ToListAsync();
 
         var currentCandidate = await GetCurrentCandidateAsync(roomId);
         var isWinner = await GetIsWinnerAsync(roomId);
@@ -53,7 +70,8 @@ public class RoomService : IRoomService
                     DisplayName = p.DisplayName,
                     IsMaster = p.IsMaster,
                     VetoPointsRemaining = p.VetoPointsRemaining,
-                    JoinedAt = p.JoinedAt
+                    JoinedAt = p.JoinedAt,
+                    IsConnected = _connectionService?.IsParticipantConnected(p.ParticipantId) ?? false
                 }).ToList(),
             CurrentCandidate = currentCandidate,
             IsWinner = isWinner,
@@ -61,7 +79,7 @@ public class RoomService : IRoomService
             CountdownEndsAt = countdown.EndsAt,
             CountdownDurationSeconds = DefaultCountdownDuration,
             DefaultVetoPoints = DefaultVetoPoints,
-            RecentActions = room.RoomActions
+            RecentActions = recentActions
                 .Select(a => new RoomActionDto
                 {
                     ActionId = a.ActionId,
@@ -73,7 +91,7 @@ public class RoomService : IRoomService
         };
     }
 
-    public async Task<RoomState> JoinRoomAsync(Guid roomId, string displayName, string? userId)
+    public async Task<RoomState> JoinRoomAsync(Guid roomId, string displayName, string? userId, string connectionId)
     {
         var room = await _context.VotingRooms
             .Include(r => r.Participants)
@@ -81,29 +99,36 @@ public class RoomService : IRoomService
 
         if (room == null)
         {
-            // Room doesn't exist - auto-create it for better UX
-            // This handles edge cases like bookmarked URLs to deleted rooms
+            // Room doesn't exist - create it
+            // In 1:1 architecture, roomId IS the listId - verify list exists
             try
             {
-                var newList = new MovieList
+                var list = await _context.MovieLists.FindAsync(roomId);
+                if (list == null)
                 {
-                    ListId = Guid.NewGuid(),
-                    OwnerId = userId ?? "guest",
-                    Title = $"Room {roomId.ToString().Substring(0, 8)}",
-                    CreatedAt = DateTime.UtcNow
-                };
-                _context.MovieLists.Add(newList);
+                    throw new InvalidOperationException($"List {roomId} not found. Cannot create room for nonexistent list.");
+                }
 
                 room = new VotingRoom
                 {
-                    RoomId = roomId,
-                    ListId = newList.ListId,
+                    RoomId = roomId,      // RoomId = ListId (1:1 relationship)
+                    ListId = roomId,      // Both are the same GUID
                     RoomCode = roomId.ToString().Substring(0, 6).ToUpper(),
                     CreatedAt = DateTime.UtcNow,
                     IsActive = true
                 };
                 _context.VotingRooms.Add(room);
                 await _context.SaveChangesAsync();
+            }
+            catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains("FOREIGN KEY constraint failed") == true)
+            {
+                // Foreign key constraint failed - the MovieList doesn't exist
+                // Remove the room from context to prevent further issues
+                if (room != null)
+                {
+                    _context.VotingRooms.Remove(room);
+                }
+                throw new InvalidOperationException($"List {roomId} not found. Cannot create room for nonexistent list.", ex);
             }
             catch (Exception ex) when (ex is ArgumentException || ex.Message.Contains("same key has already been added"))
             {
@@ -180,12 +205,27 @@ public class RoomService : IRoomService
         }
         // Else: participant already exists (rejoining), just return state
 
+        // Register this connection with the connection service
+        _connectionService?.AddConnection(connectionId, roomId, participant.ParticipantId);
+
         await LogActionAsync(roomId, "ParticipantJoined", participant.ParticipantId);
-        return await GetRoomStateAsync(roomId);
+        
+        var roomState = await GetRoomStateAsync(roomId);
+        
+        // Notify all subscribers of the updated room state
+        if (_notificationService != null)
+        {
+            await _notificationService.NotifyRoomStateChangedAsync(roomId, roomState);
+        }
+        
+        return roomState;
     }
 
-    public async Task<RoomState> LeaveRoomAsync(Guid roomId, Guid participantId)
+    public async Task<RoomState> LeaveRoomAsync(Guid roomId, Guid participantId, string connectionId)
     {
+        // Remove this connection from the connection service
+        _connectionService?.RemoveConnection(connectionId);
+        
         // Check if room still exists first (auto-created rooms might be deleted, edge case)
         var roomExists = await _context.VotingRooms.AnyAsync(r => r.RoomId == roomId);
         if (!roomExists)
@@ -261,7 +301,15 @@ public class RoomService : IRoomService
         // Return updated room state - wrap in try/catch for edge cases
         try
         {
-            return await GetRoomStateAsync(roomId);
+            var roomState = await GetRoomStateAsync(roomId);
+            
+            // Notify all subscribers of the updated room state
+            if (_notificationService != null)
+            {
+                await _notificationService.NotifyRoomStateChangedAsync(roomId, roomState);
+            }
+            
+            return roomState;
         }
         catch (Exception ex)
         {

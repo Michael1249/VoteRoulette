@@ -144,10 +144,11 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .HasForeignKey(e => e.RoomId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            entity.HasOne(e => e.User)
-                .WithMany()
-                .HasForeignKey(e => e.UserId)
-                .OnDelete(DeleteBehavior.SetNull);
+            // UserId can be either an AspNetUsers.Id (authenticated user) OR a guestId (guest_xxx)
+            // For guests, UserId contains "guest_xxx" which doesn't exist in AspNetUsers
+            // Therefore, we do NOT create a foreign key constraint
+            // The User navigation property is populated manually for authenticated users only
+            entity.Ignore(e => e.User);
         });
 
         // CastedVeto configuration

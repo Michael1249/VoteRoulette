@@ -78,7 +78,23 @@ public class VotingRoomHubEdgeCaseTests : IClassFixture<WebApplicationFactory<Pr
         // Arrange
         var connection = CreateConnection(TestUserId1);
         await connection.StartAsync();
-        var roomCode = Guid.NewGuid().ToString();
+        
+        // Create a MovieList first (required for room creation)
+        var listId = Guid.NewGuid();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            dbContext.MovieLists.Add(new MoviePickerApp.Models.MovieList
+            {
+                ListId = listId,
+                Title = "Rapid Fire Test List",
+                OwnerId = TestUserId1,
+                CreatedAt = DateTime.UtcNow
+            });
+            await dbContext.SaveChangesAsync();
+        }
+        
+        var roomCode = listId.ToString();
 
         // Act - Rapidly join and leave 20 times
         for (int i = 0; i < 20; i++)
@@ -219,7 +235,23 @@ public class VotingRoomHubEdgeCaseTests : IClassFixture<WebApplicationFactory<Pr
         // Arrange
         var connection = CreateConnection(TestUserId1);
         await connection.StartAsync();
-        var roomCode = Guid.NewGuid().ToString();
+        
+        // Create a MovieList first (required for room creation)
+        var listId = Guid.NewGuid();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            dbContext.MovieLists.Add(new MoviePickerApp.Models.MovieList
+            {
+                ListId = listId,
+                Title = "Spam State Test List",
+                OwnerId = TestUserId1,
+                CreatedAt = DateTime.UtcNow
+            });
+            await dbContext.SaveChangesAsync();
+        }
+        
+        var roomCode = listId.ToString();
         await connection.InvokeAsync("JoinRoom", roomCode, "StateSpammer");
 
         // Act - Spam GetRoomState 50 times
@@ -245,9 +277,43 @@ public class VotingRoomHubEdgeCaseTests : IClassFixture<WebApplicationFactory<Pr
         // Arrange
         var connection = CreateConnection(TestUserId1);
         await connection.StartAsync();
-        var room1 = Guid.NewGuid().ToString();
-        var room2 = Guid.NewGuid().ToString();
-        var room3 = Guid.NewGuid().ToString();
+        
+        // Create MovieLists for all three rooms (required for room creation)
+        var listId1 = Guid.NewGuid();
+        var listId2 = Guid.NewGuid();
+        var listId3 = Guid.NewGuid();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            dbContext.MovieLists.AddRange(
+                new MoviePickerApp.Models.MovieList
+                {
+                    ListId = listId1,
+                    Title = "Multi Room Test List 1",
+                    OwnerId = TestUserId1,
+                    CreatedAt = DateTime.UtcNow
+                },
+                new MoviePickerApp.Models.MovieList
+                {
+                    ListId = listId2,
+                    Title = "Multi Room Test List 2",
+                    OwnerId = TestUserId1,
+                    CreatedAt = DateTime.UtcNow
+                },
+                new MoviePickerApp.Models.MovieList
+                {
+                    ListId = listId3,
+                    Title = "Multi Room Test List 3",
+                    OwnerId = TestUserId1,
+                    CreatedAt = DateTime.UtcNow
+                }
+            );
+            await dbContext.SaveChangesAsync();
+        }
+        
+        var room1 = listId1.ToString();
+        var room2 = listId2.ToString();
+        var room3 = listId3.ToString();
 
         // Act - Join multiple rooms with same connection
         await connection.InvokeAsync("JoinRoom", room1, "Nomad");
@@ -281,7 +347,23 @@ public class VotingRoomHubEdgeCaseTests : IClassFixture<WebApplicationFactory<Pr
         // Arrange
         var connection = CreateConnection(TestUserId1);
         await connection.StartAsync();
-        var roomCode = Guid.NewGuid().ToString();
+        
+        // Create a MovieList first (required for room creation)
+        var listId = Guid.NewGuid();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            dbContext.MovieLists.Add(new MoviePickerApp.Models.MovieList
+            {
+                ListId = listId,
+                Title = "Unicode Test List",
+                OwnerId = TestUserId1,
+                CreatedAt = DateTime.UtcNow
+            });
+            await dbContext.SaveChangesAsync();
+        }
+        
+        var roomCode = listId.ToString();
 
         // Act - Try various special characters
         var specialNames = new[]

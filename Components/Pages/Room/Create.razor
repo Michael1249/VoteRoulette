@@ -267,30 +267,18 @@
         }
     }
 
-    private async Task CreateRoom(Guid listId)
+    private void CreateRoom(Guid listId)
     {
         try
         {
-            // Generate unique room code
-            var roomCode = GenerateRoomCode();
-            
-            // Create voting room
-            var votingRoom = new VotingRoom
-            {
-                RoomCode = roomCode,
-                ListId = listId
-            };
-
-            DbContext.VotingRooms.Add(votingRoom);
-            await DbContext.SaveChangesAsync();
-
-            // Navigate to the room
-            Navigation.NavigateTo($"/room/{roomCode}");
+            // Navigate directly to voting room with the list ID
+            // Room will be auto-created when first participant joins
+            Navigation.NavigateTo($"/room/session/{listId}");
         }
         catch (Exception ex)
         {
-            errorMessage = "Failed to create room. Please try again.";
-            Console.WriteLine($"Error creating room: {ex.Message}");
+            errorMessage = "Failed to navigate to room. Please try again.";
+            Console.WriteLine($"Error navigating to room: {ex.Message}");
         }
     }
 

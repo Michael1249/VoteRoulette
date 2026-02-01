@@ -51,7 +51,9 @@ builder.Services.AddHttpClient<TmdbMovieService>(); // For when we switch to rea
 // Register voting room services
 builder.Services.AddScoped<IRoomService, RoomService>();
 builder.Services.AddSingleton<IRoomConnectionService, RoomConnectionService>();
+builder.Services.AddSingleton<IRoomNotificationService, RoomNotificationService>();
 builder.Services.AddScoped<IDisplayNameService, DisplayNameService>();
+builder.Services.AddScoped<IGuestIdentityService, GuestIdentityService>();
 
 // Add SignalR for real-time voting room synchronization
 builder.Services.AddSignalR();

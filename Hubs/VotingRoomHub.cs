@@ -36,7 +36,7 @@ public class VotingRoomHub : Hub<IVotingRoomHub>
         try
         {
             var userId = Context.UserIdentifier; // From [Authorize] (null if not authenticated)
-            var state = await _roomService.JoinRoomAsync(roomId, displayName, userId);
+            var state = await _roomService.JoinRoomAsync(roomId, displayName, userId, Context.ConnectionId);
 
             // Find participant - prefer by userId if authenticated, otherwise by displayName
             var participant = userId != null
@@ -124,7 +124,7 @@ public class VotingRoomHub : Hub<IVotingRoomHub>
             {
                 try
                 {
-                    var state = await _roomService.LeaveRoomAsync(roomId, participantId);
+                    var state = await _roomService.LeaveRoomAsync(roomId, participantId, Context.ConnectionId);
 
                     // Get participant name from recent action
                     var leaveAction = state.RecentActions.FirstOrDefault(a => a.ActionType == "PARTICIPANT_LEFT");

@@ -1,0 +1,374 @@
+@page "/room/session/{listId:guid}"
+@rendermode InteractiveServer
+@using MoviePickerApp.Models
+@using MoviePickerApp.Services
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.JSInterop
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IRoomService RoomService
+@inject IRoomNotificationService NotificationService
+@inject IGuestIdentityService GuestIdentityService
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<PageTitle>Voting Room</PageTitle>
+
+<!-- History Stream - Outside main container -->
+<div class="history-stream">
+    <div class="history-message">Alice joined the room</div>
+    <div class="history-message">Bob spun the wheel</div>
+    <div class="history-message">"Die Hard" selected</div>
+    <div class="history-message">Countdown started</div>
+</div>
+
+<!-- DEBUG PANEL - Fixed to TOP LEFT -->
+<div style="position: fixed; left: 20px; top: 20px; background: rgba(0, 0, 0, 0.95); color: #00ff00; padding: 15px; border-radius: 8px; width: 350px; max-height: calc(100vh - 40px); overflow-y: auto; z-index: 9999; box-shadow: 0 4px 20px rgba(0,0,0,0.8); font-family: 'Courier New', monospace; font-size: 12px; line-height: 1.5; border: 1px solid #00ff00;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid #00ff00; padding-bottom: 8px;">
+        <strong style="font-size: 14px;">🐛 DEBUG</strong>
+        <button @onclick="RefreshRoomState" style="background: #00ff00; color: black; border: none; padding: 4px 8px; border-radius: 3px; cursor: pointer; font-size: 11px; font-weight: bold;">↻</button>
+    </div>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div style="background: rgba(220, 38, 38, 0.3); border: 1px solid #ff0000; color: #ff6666; padding: 8px; border-radius: 4px; margin-bottom: 12px; font-size: 11px;">
+            <strong>❌ ERROR:</strong><br/>
+            @errorMessage
+        </div>
+    }
+
+    @if (roomState == null && string.IsNullOrEmpty(errorMessage))
+    {
+        <div style="color: #ffaa00;">⏳ Connecting...</div>
+    }
+    else if (roomState != null)
+    {
+        <div style="color: #00ff00; margin-bottom: 12px;">
+            <div style="margin-bottom: 6px;"><strong>Room:</strong> @roomState.ListName</div>
+            <div style="color: #888; font-size: 11px;">
+                <div>ID: @roomState.RoomId.ToString()[..8]...</div>
+                <div>Total Participants: @roomState.Participants.Count | Online: @roomState.Participants.Count(p => p.IsConnected)</div>
+                <div>My ID: @participantId.ToString()[..8]...</div>
+            </div>
+        </div>
+
+        <div style="border-top: 1px solid #333; padding-top: 10px;">
+            <strong style="color: #00ff00; display: block; margin-bottom: 8px;">PARTICIPANTS (@roomState.Participants.Count):</strong>
+            @if (roomState.Participants.Any())
+            {
+                @foreach (var p in roomState.Participants.OrderBy(p => p.JoinedAt))
+                {
+                    var isMe = p.ParticipantId == participantId;
+                    var statusColor = p.IsConnected ? "#00ff00" : "#666";
+                    var nameColor = p.IsMaster ? "#ffaa00" : (isMe ? "#00ffff" : "#00ff00");
+                    <div style="margin-bottom: 8px; padding: 8px; background: rgba(0, 255, 0, 0.03); border-left: 2px solid @statusColor; border-radius: 3px;">
+                        <div style="color: @nameColor; font-weight: bold; font-size: 12px; margin-bottom: 3px;">
+                            @(p.IsConnected ? "🟢" : "⚫") @(p.IsMaster ? "👑 " : "")@p.DisplayName@(isMe ? " (YOU)" : "")
+                        </div>
+                        <div style="color: #666; font-size: 11px;">
+                            @if (!p.UserId?.StartsWith("guest_") ?? false)
+                            {
+                                <div>Auth: @p.UserId[..8]...</div>
+                            }
+                            else
+                            {
+                                <div>Guest</div>
+                            }
+                            <div>Vetos: @p.VetoPointsRemaining/@roomState.DefaultVetoPoints @string.Join("", Enumerable.Range(0, roomState.DefaultVetoPoints).Select(i => i < p.VetoPointsRemaining ? "●" : "○"))</div>
+                        </div>
+                    </div>
+                }
+            }
+            else
+            {
+                <span style="color: #ffaa00;">⚠️ No participants</span>
+            }
+        </div>
+    }
+</div>
+
+<div class="voting-room-container">
+    <!-- Room Header -->
+    <div class="room-header">
+        <div class="header-left">
+            <h1>🎬 Movie Night Room</h1>
+            <span class="room-code">Room Code: ABC123</span>
+        </div>
+        <div class="header-center">
+            <span class="countdown-timer">⏱️ 0:30</span>
+        </div>
+        <div class="header-right">
+            <button class="btn-copy-link">🔗 Copy Link</button>
+        </div>
+    </div>
+
+    <!-- Main Content Area -->
+    <div class="room-content">
+        <!-- Roulette Section -->
+        <div class="roulette-section">
+            <div class="pointer">▼</div>
+            <div class="roulette-container">
+                @for (int i = 1; i <= 7; i++)
+                {
+                    <div class="movie-card">
+                        <div class="card-poster">
+                            <div class="poster-placeholder">🎬</div>
+                        </div>
+                        <div class="card-title">Movie @i</div>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <!-- Parliament Seating -->
+        <div class="parliament-section">
+            @if (roomState != null)
+            {
+                @foreach (var participant in roomState.Participants.OrderBy(p => p.JoinedAt))
+                {
+                    <div class="participant-avatar">
+                        <div class="avatar-circle">
+                            <span class="avatar-initials">@GetInitials(participant.DisplayName)</span>
+                        </div>
+                        <div class="avatar-name">@(participant.IsMaster ? "👑 " : "")@participant.DisplayName</div>
+                        <div class="veto-indicator">
+                            @for (int i = 0; i < roomState.DefaultVetoPoints; i++)
+                            {
+                                <span class="veto-square @(i < participant.VetoPointsRemaining ? "filled" : "empty")">■</span>
+                            }
+                        </div>
+                    </div>
+                }
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Control Bar - Outside main container, fixed to bottom -->
+<div class="control-bar">
+    <button class="btn-veto">VETO</button>
+    <button class="btn-spin">SPIN</button>
+    <button class="btn-start">START (30s)</button>
+    <button class="btn-reset">RESET</button>
+</div>
+
+@code {
+    [Parameter]
+    public Guid ListId { get; set; }
+
+    private RoomState? roomState;
+    private string? errorMessage;
+    private Guid roomId;
+    private Guid participantId;
+    private Func<RoomState, Task>? _notificationCallback;
+    private string _connectionId = Guid.NewGuid().ToString();
+    private string? _displayName;
+    private string? _userId;
+    private bool _hasRendered = false;
+    private bool _roomJoined = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Console.WriteLine($"[VotingRoom] OnInitializedAsync starting. ListId: {ListId}, ConnectionId: {_connectionId[..8]}...");
+        try
+        {
+            // Get current user info
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var user = authState.User;
+            var tempUserId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            
+            // Debug logging
+            Console.WriteLine($"[VotingRoom] Auth check - IsAuthenticated: {user.Identity?.IsAuthenticated}, Name: '{user.Identity?.Name}', UserId: {tempUserId}");
+            
+            // Check if this is a REAL authenticated user (not guest)
+            bool isReallyAuthenticated = user.Identity?.IsAuthenticated == true 
+                                        && !string.IsNullOrWhiteSpace(tempUserId)
+                                        && !string.IsNullOrWhiteSpace(user.Identity.Name)
+                                        && !user.Identity.Name.Equals("guest", StringComparison.OrdinalIgnoreCase);
+            
+            if (isReallyAuthenticated)
+            {
+                // Authenticated users can join immediately
+                _userId = tempUserId;
+                _displayName = user.Identity.Name;
+                Console.WriteLine($"[VotingRoom] Using authenticated name: {_displayName}");
+                
+                // Use ListId as RoomId (1:1 relationship)
+                roomId = ListId;
+                
+                // Join room immediately for authenticated users
+                await JoinRoomAsync();
+            }
+            else
+            {
+                // For guests: Wait for OnAfterRenderAsync to load/generate guestId from localStorage
+                Console.WriteLine($"[VotingRoom] Guest detected - will load/generate guestId after first render");
+                roomId = ListId;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[VotingRoom] ERROR: {ex.Message}");
+            Console.WriteLine($"[VotingRoom] Stack trace: {ex.StackTrace}");
+            errorMessage = $"Failed to connect to room: {ex.Message}";
+        }
+    }
+
+    private async Task JoinRoomAsync()
+    {
+        if (_roomJoined) return;
+        
+        try
+        {
+            Console.WriteLine($"[VotingRoom] Joining room {roomId} as '{_displayName}' with userId: '{_userId}'");
+            roomState = await RoomService.JoinRoomAsync(roomId, _displayName!, _userId, _connectionId);
+            _roomJoined = true;
+            
+            // Find our participant ID
+            var myParticipant = roomState.Participants.FirstOrDefault(p => 
+                p.UserId == _userId || p.DisplayName == _displayName);
+            if (myParticipant != null)
+            {
+                participantId = myParticipant.ParticipantId;
+                Console.WriteLine($"[VotingRoom] Joined successfully. ParticipantId: {participantId}");
+            }
+            
+            Console.WriteLine($"[VotingRoom] Room state loaded. Participants: {roomState.Participants.Count}");
+            foreach (var p in roomState.Participants)
+            {
+                Console.WriteLine($"  - {p.DisplayName} (Master: {p.IsMaster}, Connected: {p.IsConnected}, Vetos: {p.VetoPointsRemaining})");
+            }
+
+            // Subscribe to real-time updates via notification service
+            _notificationCallback = async (newState) =>
+            {
+                Console.WriteLine($"[VotingRoom] Received real-time update. Participants: {newState.Participants.Count}");
+                roomState = newState;
+                
+                // Update UI on Blazor thread
+                await InvokeAsync(StateHasChanged);
+            };
+            
+            NotificationService.Subscribe(roomId, _notificationCallback);
+            Console.WriteLine($"[VotingRoom] Subscribed to real-time notifications for room {roomId}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[VotingRoom] ERROR joining room: {ex.Message}");
+            
+            // Provide user-friendly error messages
+            if (ex.Message.Contains("List") && ex.Message.Contains("not found"))
+            {
+                errorMessage = "This voting room doesn't exist. Please check the link and try again.";
+            }
+            else if (ex.InnerException?.Message.Contains("FOREIGN KEY constraint failed") == true)
+            {
+                errorMessage = "Unable to join room - invalid room configuration.";
+            }
+            else
+            {
+                errorMessage = $"Failed to connect to room: {ex.Message}";
+            }
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !_hasRendered)
+        {
+            _hasRendered = true;
+            
+            // Only for guests (authenticated users already joined in OnInitializedAsync)
+            if (string.IsNullOrWhiteSpace(_userId))
+            {
+                try
+                {
+                    // Use centralized guest identity service
+                    var (guestId, displayName) = await GuestIdentityService.GetOrCreateGuestIdentityAsync();
+                    _userId = guestId;
+                    _displayName = displayName;
+                    
+                    Console.WriteLine($"[VotingRoom] Guest identity from service - guestId: {_userId[..20]}..., displayName: {_displayName}");
+                    
+                    // Now join the room with persistent guestId
+                    await JoinRoomAsync();
+                    StateHasChanged();
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[VotingRoom] ERROR loading guest identity: {ex.Message}");
+                    // Fallback: generate temp identity
+                    _userId = $"guest_{Guid.NewGuid().ToString()}";
+                    _displayName = $"Guest_{_userId[6..12]}";
+                    await JoinRoomAsync();
+                    StateHasChanged();
+                }
+            }
+        }
+    }
+
+    private async Task RefreshRoomState()
+    {
+        try
+        {
+            Console.WriteLine($"[VotingRoom] Manual refresh requested for {roomId}");
+            roomState = await RoomService.GetRoomStateAsync(roomId);
+            Console.WriteLine($"[VotingRoom] State refreshed. Participants: {roomState.Participants.Count}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[VotingRoom] Error refreshing state: {ex.Message}");
+            errorMessage = $"Error refreshing: {ex.Message}";
+        }
+    }
+
+    private string GenerateRoomCode()
+    {
+        const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        var random = new Random();
+        return new string(Enumerable.Range(0, 6)
+            .Select(_ => chars[random.Next(chars.Length)])
+            .ToArray());
+    }
+
+    private string GetInitials(string displayName)
+    {
+        if (string.IsNullOrWhiteSpace(displayName))
+            return "??";
+
+        var parts = displayName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2)
+            return $"{parts[0][0]}{parts[1][0]}".ToUpper();
+        
+        return displayName.Length >= 2 
+            ? displayName.Substring(0, 2).ToUpper() 
+            : displayName.ToUpper();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Console.WriteLine($"[VotingRoom] Component disposing...");
+
+        // Unsubscribe from notifications
+        if (_notificationCallback != null)
+        {
+            NotificationService.Unsubscribe(roomId, _notificationCallback);
+            Console.WriteLine($"[VotingRoom] Unsubscribed from room {roomId} notifications");
+        }
+
+        // Leave room (this will notify other participants)
+        if (participantId != Guid.Empty)
+        {
+            try
+            {
+                Console.WriteLine($"[VotingRoom] Leaving room with connectionId {_connectionId[..8]}...");
+                await RoomService.LeaveRoomAsync(roomId, participantId, _connectionId);
+                Console.WriteLine($"[VotingRoom] Successfully left room");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[VotingRoom] Error leaving room: {ex.Message}");
+            }
+        }
+    }
+}

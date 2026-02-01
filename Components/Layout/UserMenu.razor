@@ -3,10 +3,12 @@
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.AspNetCore.Identity
 @using MoviePickerApp.Models
+@using MoviePickerApp.Services
 @using Microsoft.JSInterop
 @inject UserManager<ApplicationUser> UserManager
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject NavigationManager NavigationManager
+@inject IGuestIdentityService GuestIdentityService
 @inject IJSRuntime JSRuntime
 @rendermode InteractiveServer
 
@@ -95,11 +97,19 @@
     {
         if (firstRender)
         {
-            // Load guest name from cookie
-            var storedName = await JSRuntime.InvokeAsync<string>("eval", "document.cookie.split('; ').find(row => row.startsWith('guestName='))?.split('=')[1] || ''");
-            if (!string.IsNullOrEmpty(storedName))
+            // Use centralized guest identity service
+            try
             {
-                guestDisplayName = Uri.UnescapeDataString(storedName);
+                var (guestId, displayName) = await GuestIdentityService.GetOrCreateGuestIdentityAsync();
+                guestDisplayName = displayName;
+                Console.WriteLine($"[UserMenu] Guest identity from service: {guestDisplayName}");
+                StateHasChanged();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[UserMenu] Error loading guest identity: {ex.Message}");
+                // Fallback
+                guestDisplayName = $"Guest_{Guid.NewGuid().ToString()[..6]}";
                 StateHasChanged();
             }
         }
@@ -190,14 +200,20 @@
         }
         else
         {
-            // Guest user - save to cookie
+            // Guest user - save to centralized service
             var name = editingName.Trim();
             currentDisplayName = name;
             guestDisplayName = name;
             
-            // Set cookie with 365 days expiration
-            await JSRuntime.InvokeVoidAsync("eval", 
-                $"document.cookie = 'guestName={Uri.EscapeDataString(name)}; path=/; max-age=31536000'");
+            try
+            {
+                await GuestIdentityService.SetGuestDisplayNameAsync(name);
+                Console.WriteLine($"[UserMenu] Saved guest name via service: {name}");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[UserMenu] Failed to save guest name: {ex.Message}");
+            }
         }
 
         isEditing = false;
