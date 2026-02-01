@@ -23,10 +23,26 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<RoomParticipant> RoomParticipants { get; set; } = null!;
     public DbSet<CastedVeto> CastedVetos { get; set; } = null!;
     public DbSet<RoomAction> RoomActions { get; set; } = null!;
+    public DbSet<GuestSession> GuestSessions { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder); // Required for Identity
+
+        // ApplicationUser configuration
+        modelBuilder.Entity<ApplicationUser>(entity =>
+        {
+            entity.HasIndex(e => e.DisplayName).IsUnique();
+        });
+
+        // GuestSession configuration
+        modelBuilder.Entity<GuestSession>(entity =>
+        {
+            entity.HasKey(e => e.SessionId);
+            entity.HasIndex(e => e.DisplayName).IsUnique();
+            entity.HasIndex(e => e.ExpiresAt);
+            entity.HasIndex(e => new { e.ExpiresAt, e.DisplayName });
+        });
 
         // MovieList configuration
         modelBuilder.Entity<MovieList>(entity =>

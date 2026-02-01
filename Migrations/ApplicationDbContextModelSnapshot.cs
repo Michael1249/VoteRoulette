@@ -206,6 +206,9 @@ namespace MoviePickerApp.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("DisplayName")
+                        .IsUnique();
+
                     b.HasIndex("NormalizedEmail")
                         .HasDatabaseName("EmailIndex");
 
@@ -261,6 +264,38 @@ namespace MoviePickerApp.Migrations
                     b.HasIndex("MovieId", "IsActive");
 
                     b.ToTable("CastedVetos");
+                });
+
+            modelBuilder.Entity("MoviePickerApp.Models.GuestSession", b =>
+                {
+                    b.Property<Guid>("SessionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LastActivityAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("SessionId");
+
+                    b.HasIndex("DisplayName")
+                        .IsUnique();
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("ExpiresAt", "DisplayName");
+
+                    b.ToTable("GuestSessions");
                 });
 
             modelBuilder.Entity("MoviePickerApp.Models.ListAdmin", b =>

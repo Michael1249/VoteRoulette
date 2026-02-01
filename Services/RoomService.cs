@@ -142,8 +142,18 @@ public class RoomService : IRoomService
             {
                 // Double-check pattern: verify participant still doesn't exist after acquiring lock
                 // CRITICAL: Query the database again, not the in-memory collection
-                participant = _context.RoomParticipants
-                    .FirstOrDefault(p => p.RoomId == roomId && p.UserId == userId);
+                if (userId != null)
+                {
+                    // Registered user: check by userId
+                    participant = _context.RoomParticipants
+                        .FirstOrDefault(p => p.RoomId == roomId && p.UserId == userId);
+                }
+                else
+                {
+                    // Guest user: check by displayName AND null userId
+                    participant = _context.RoomParticipants
+                        .FirstOrDefault(p => p.RoomId == roomId && p.DisplayName == displayName && p.UserId == null);
+                }
                 
                 if (participant == null)
                 {
