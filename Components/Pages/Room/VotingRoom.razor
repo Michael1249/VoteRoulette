@@ -18,14 +18,6 @@
 
 <PageTitle>Voting Room</PageTitle>
 
-<!-- History Stream - Outside main container -->
-<div class="history-stream">
-    <div class="history-message">Alice joined the room</div>
-    <div class="history-message">Bob spun the wheel</div>
-    <div class="history-message">"Die Hard" selected</div>
-    <div class="history-message">Countdown started</div>
-</div>
-
 <!-- DEBUG TOGGLE - Easter egg bug emoji -->
 <div @onclick="@(() => _showDebugView = !_showDebugView)" 
      style="position: fixed; left: 20px; top: 20px; font-size: 24px; cursor: pointer; opacity: 0.3; transition: opacity 0.2s; z-index: 10000; user-select: none;"
@@ -326,6 +318,10 @@
     private bool _roomJoined = false;
     private bool _showDebugView = false;
     private string? _roomCode;
+    private ElementReference historyStreamElement;
+    private List<RoomActionDto> displayedActions = new();
+    private bool isLoadingMoreHistory = false;
+    private int historyLoadBatchSize = 50;
 
     protected override async Task OnInitializedAsync()
     {
@@ -400,9 +396,24 @@
             {
                 roomState = newState;
                 
+                // Update displayed actions with new data
+                if (roomState.RecentActions != null)
+                {
+                    displayedActions = roomState.RecentActions.OrderBy(a => a.OccurredAt).ToList();
+                }
+                
                 // Update UI on Blazor thread - fire and forget to prevent blocking
                 _ = InvokeAsync(StateHasChanged);
+                
+                // Auto-scroll history to show latest
+                _ = ScrollHistoryToBottom();
             };
+            
+            // Initialize displayed actions
+            if (roomState.RecentActions != null)
+            {
+                displayedActions = roomState.RecentActions.OrderBy(a => a.OccurredAt).ToList();
+            }
             
             NotificationService.Subscribe(roomId, _notificationCallback);
         }
@@ -556,6 +567,135 @@
         return displayName.Length >= 2 
             ? displayName.Substring(0, 2).ToUpper() 
             : displayName.ToUpper();
+    }
+    
+    /// <summary>
+    /// Format action history message for display - user-facing logs
+    /// </summary>
+    private string FormatHistoryMessage(RoomActionDto action)
+    {
+        var initiator = action.InitiatorDisplayName ?? "System";
+        
+        // Parse metadata JSON if available
+        string? targetName = null;
+        int? newPoints = null;
+        int? oldPoints = null;
+        
+        if (!string.IsNullOrEmpty(action.Metadata))
+        {
+            try
+            {
+                var metadata = System.Text.Json.JsonDocument.Parse(action.Metadata);
+                var root = metadata.RootElement;
+                
+                // Try to get target participant name
+                if (root.TryGetProperty("NewMasterId", out var newMasterIdProp))
+                {
+                    var newMasterId = newMasterIdProp.GetGuid();
+                    var targetParticipant = roomState?.Participants.FirstOrDefault(p => p.ParticipantId == newMasterId);
+                    targetName = targetParticipant?.DisplayName;
+                }
+                else if (root.TryGetProperty("TargetParticipantId", out var targetIdProp))
+                {
+                    var targetId = targetIdProp.GetGuid();
+                    var targetParticipant = roomState?.Participants.FirstOrDefault(p => p.ParticipantId == targetId);
+                    targetName = targetParticipant?.DisplayName;
+                }
+                
+                // Try to get points values
+                if (root.TryGetProperty("NewPoints", out var newPointsProp))
+                    newPoints = newPointsProp.GetInt32();
+                if (root.TryGetProperty("OldPoints", out var oldPointsProp))
+                    oldPoints = oldPointsProp.GetInt32();
+            }
+            catch { /* Ignore JSON parse errors */ }
+        }
+        
+        return action.ActionType switch
+        {
+            "ParticipantJoined" => $"{initiator} joined the room",
+            "ParticipantLeft" => $"{initiator} left the room",
+            "WheelSpun" => $"{initiator} spun the wheel",
+            "VetoCast" => $"{initiator} cast a veto",
+            "CountdownStarted" => $"{initiator} started countdown",
+            "CountdownCancelled" => $"{initiator} cancelled countdown",
+            "CountdownCompleted" => "Countdown completed",
+            "RoomReset" => $"{initiator} reset the room",
+            "MasterTransferred" => targetName != null 
+                ? $"{initiator} set {targetName} as master" 
+                : $"{initiator} transferred master role",
+            "VetoPointsSet" => targetName != null && newPoints.HasValue
+                ? $"{initiator} set {targetName}'s veto points to {newPoints.Value}"
+                : $"{initiator} adjusted veto points",
+            _ => $"{initiator}: {action.ActionType}"
+        };
+    }
+    
+    /// <summary>
+    /// Scroll history stream to bottom to show latest messages
+    /// </summary>
+    private async Task ScrollHistoryToBottom()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("eval", "document.querySelector('.history-stream').scrollTop = document.querySelector('.history-stream').scrollHeight");
+        }
+        catch { /* Ignore if element not ready */ }
+    }
+    
+    /// <summary>
+    /// Handle scroll events on history stream to load older messages
+    /// </summary>
+    private async Task OnHistoryScroll()
+    {
+        if (isLoadingMoreHistory) return;
+        
+        try
+        {
+            // Get scroll position
+            var scrollTop = await JS.InvokeAsync<double>("eval", "document.querySelector('.history-stream').scrollTop");
+            
+            // If scrolled near top (within 100px), load more
+            if (scrollTop < 100 && displayedActions.Any())
+            {
+                await LoadOlderActions();
+            }
+        }
+        catch { /* Ignore scroll detection errors */ }
+    }
+    
+    /// <summary>
+    /// Load older actions from the database
+    /// </summary>
+    private async Task LoadOlderActions()
+    {
+        isLoadingMoreHistory = true;
+        StateHasChanged();
+        
+        try
+        {
+            var oldestDisplayed = displayedActions.OrderBy(a => a.OccurredAt).FirstOrDefault();
+            if (oldestDisplayed != null)
+            {
+                var olderActions = await RoomService.GetOlderActionsAsync(
+                    roomId, 
+                    oldestDisplayed.OccurredAt, 
+                    historyLoadBatchSize
+                );
+                
+                if (olderActions.Any())
+                {
+                    // Insert older actions at the beginning
+                    displayedActions.InsertRange(0, olderActions.OrderBy(a => a.OccurredAt));
+                    StateHasChanged();
+                }
+            }
+        }
+        finally
+        {
+            isLoadingMoreHistory = false;
+            StateHasChanged();
+        }
     }
     
     /// <summary>

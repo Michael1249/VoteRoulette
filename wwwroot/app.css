@@ -1137,26 +1137,58 @@ h1:focus {
     font-size: 1rem;
 }
 
-/* History Stream */
+/* History Stream - Clean scrollable log with hidden scrollbar */
 .history-stream {
     position: fixed;
     right: 20px;
-    top: 100px;
-    width: 320px;
-    max-height: calc(100vh - 220px);
-    overflow-y: auto;
-    z-index: 50;
+    top: 25vh;
+    width: 300px;
+    height: 50vh;
+    
+    /* Enable scrolling */
+    overflow-y: scroll;
+    overflow-x: hidden;
+    
+    /* Force pointer events */
+    pointer-events: auto !important;
+    cursor: default;
+    
+    /* Very high z-index to ensure it's on top */
+    z-index: 9998;
+    
+    /* Hide scrollbar for Firefox */
+    scrollbar-width: none;
+    
+    /* Hide scrollbar for IE and Edge */
+    -ms-overflow-style: none;
+    
+    /* Add subtle background to show boundaries */
+    background: rgba(0, 0, 0, 0.02);
 }
 
-.history-message {
-    background: rgba(255, 255, 255, 0.1);
-    backdrop-filter: blur(10px);
-    border-radius: 8px;
-    padding: 10px 15px;
-    margin-bottom: 10px;
-    color: rgba(255, 255, 255, 0.8);
-    font-size: 0.85rem;
-    border-left: 3px solid #667eea;
+/* Hide scrollbar for Chrome, Safari, Opera */
+.history-stream::-webkit-scrollbar {
+    display: none;
+}
+
+/* Ensure child elements don't block pointer events */
+.history-entry {
+    pointer-events: none;
+}
+
+/* Log entries - plain text, minimal styling */
+.history-entry {
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 0.8rem;
+    font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+    line-height: 1.6;
+    padding: 4px 10px;
+    margin-bottom: 2px;
+    
+    /* Text wrapping for long messages */
+    white-space: normal;
+    word-wrap: break-word;
+    word-break: break-word;
 }
 
 /* Responsive */

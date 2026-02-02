@@ -45,11 +45,11 @@ public class RoomService : IRoomService
         // Filter active vetos in memory (SQLite doesn't support filtered includes)
         var activeVetos = room.CastedVetos.Where(v => v.IsActive).ToList();
 
-        // Load recent actions separately (SQLite doesn't support filtered includes with Take)
+        // Load recent actions with pagination support
         var recentActions = await _context.RoomActions
             .Where(a => a.RoomId == roomId)
             .OrderByDescending(a => a.OccurredAt)
-            .Take(20)
+            .Take(100) // Load last 100 actions initially
             .Include(a => a.Initiator)
             .ToListAsync();
 
@@ -107,6 +107,25 @@ public class RoomService : IRoomService
                     Metadata = a.Metadata
                 }).ToList()
         };
+    }
+    
+    public async Task<List<RoomActionDto>> GetOlderActionsAsync(Guid roomId, DateTime beforeTime, int count)
+    {
+        var actions = await _context.RoomActions
+            .Where(a => a.RoomId == roomId && a.OccurredAt < beforeTime)
+            .OrderByDescending(a => a.OccurredAt)
+            .Take(count)
+            .Include(a => a.Initiator)
+            .ToListAsync();
+        
+        return actions.Select(a => new RoomActionDto
+        {
+            ActionId = a.ActionId,
+            ActionType = a.ActionType,
+            OccurredAt = a.OccurredAt,
+            InitiatorDisplayName = a.Initiator?.DisplayName,
+            Metadata = a.Metadata
+        }).ToList();
     }
 
     public async Task<RoomState> JoinRoomAsync(Guid roomId, string displayName, string? userId, string connectionId)

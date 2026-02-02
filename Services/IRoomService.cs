@@ -11,6 +11,11 @@ public interface IRoomService
     /// current candidate, countdown status, and recent action history.
     /// </summary>
     Task<RoomState> GetRoomStateAsync(Guid roomId);
+    
+    /// <summary>
+    /// Loads older action history for pagination. Returns actions that occurred before the specified time.
+    /// </summary>
+    Task<List<RoomActionDto>> GetOlderActionsAsync(Guid roomId, DateTime beforeTime, int count);
 
     /// <summary>
     /// Adds a participant to a room. First participant becomes master.
