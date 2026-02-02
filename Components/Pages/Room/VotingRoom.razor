@@ -26,8 +26,16 @@
     <div class="history-message">Countdown started</div>
 </div>
 
-<!-- DEBUG PANEL - Fixed to TOP LEFT -->
-<div style="position: fixed; left: 20px; top: 20px; background: rgba(0, 0, 0, 0.95); color: #00ff00; padding: 15px; border-radius: 8px; width: 350px; max-height: calc(100vh - 40px); overflow-y: auto; z-index: 9999; box-shadow: 0 4px 20px rgba(0,0,0,0.8); font-family: 'Courier New', monospace; font-size: 12px; line-height: 1.5; border: 1px solid #00ff00;">
+<!-- DEBUG TOGGLE - Easter egg bug emoji -->
+<div @onclick="@(() => _showDebugView = !_showDebugView)" 
+     style="position: fixed; left: 20px; top: 20px; font-size: 24px; cursor: pointer; opacity: 0.3; transition: opacity 0.2s; z-index: 10000; user-select: none;"
+     @onmouseover="@((MouseEventArgs e) => { })"
+     title="Toggle Debug View">
+    🐛
+</div>
+
+<!-- DEBUG PANEL - Togglable -->
+<div style="position: fixed; left: 60px; top: 20px; background: rgba(0, 0, 0, 0.95); color: #00ff00; padding: 15px; border-radius: 8px; width: auto; min-width: 300px; max-width: 450px; max-height: calc(100vh - 40px); overflow-y: auto; z-index: 9999; box-shadow: 0 4px 20px rgba(0,0,0,0.8); font-family: 'Courier New', monospace; font-size: 12px; line-height: 1.5; border: 1px solid #00ff00; display: @(_showDebugView ? "block" : "none");">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid #00ff00; padding-bottom: 8px;">
         <strong style="font-size: 14px;">🐛 DEBUG</strong>
         <button @onclick="RefreshRoomState" style="background: #00ff00; color: black; border: none; padding: 4px 8px; border-radius: 3px; cursor: pointer; font-size: 11px; font-weight: bold;">↻</button>
@@ -55,6 +63,23 @@
                 <div>My ID: @participantId.ToString()[..8]...</div>
             </div>
         </div>
+
+        @if (animationState != null)
+        {
+            <div style="border-top: 1px solid #333; padding-top: 10px; margin-bottom: 12px;">
+                <strong style="color: #ffd700; display: block; margin-bottom: 8px;">⚡ ANIMATION STATE:</strong>
+                <div style="color: #00ff00; font-size: 11px;">
+                    <div>Position: <span style="color: #ffaa00;">@animationState.Position.ToString("F4")</span></div>
+                    <div>Type: <span style="color: @(animationState.Type == AnimationType.Idle ? "#00ff00" : animationState.Type == AnimationType.Spinning ? "#ff00ff" : "#ffaa00")">@animationState.Type</span></div>
+                    <div>Speed: <span style="color: #00ffff;">@animationState.Speed.ToString("F2")</span> cards/sec</div>
+                    @if (animationState.TargetPosition.HasValue)
+                    {
+                        <div>Target: <span style="color: #ff00ff;">@animationState.TargetPosition.Value.ToString("F4")</span></div>
+                    }
+                    <div style="color: #666; margin-top: 4px;">Updated: @((DateTime.UtcNow - animationState.UpdatedAt).TotalMilliseconds.ToString("F0"))ms ago</div>
+                </div>
+            </div>
+        }
 
         <div style="border-top: 1px solid #333; padding-top: 10px;">
             <strong style="color: #00ff00; display: block; margin-bottom: 8px;">PARTICIPANTS (@roomState.Participants.Count):</strong>
@@ -103,8 +128,7 @@
     <!-- Room Header -->
     <div class="room-header">
         <div class="header-left">
-            <h1>🎬 Movie Night Room</h1>
-            <span class="room-code">Room Code: ABC123</span>
+            <h1>🎬 @(roomState?.ListName ?? "Movie Night Room")</h1>
         </div>
         <div class="header-center">
             @* Timer only visible during countdown *@
@@ -114,7 +138,14 @@
             }
         </div>
         <div class="header-right">
-            <button class="btn-copy-link">🔗 Copy Link</button>
+            @if (!string.IsNullOrEmpty(_roomCode))
+            {
+                <button class="btn-copy-link" @onclick="CopyRoomLink">🔗 @_roomCode</button>
+            }
+            else
+            {
+                <button class="btn-copy-link">🔗 Loading...</button>
+            }
         </div>
     </div>
 
@@ -122,8 +153,6 @@
     <div class="room-content">
         <!-- Roulette Section -->
         <div class="roulette-section">
-            <div class="pointer">▼</div>
-            
             @if (roomState == null)
             {
                 <div class="roulette-loading">Loading...</div>
@@ -138,6 +167,9 @@
             else
             {
                 <div class="roulette-container" id="rouletteContainer">
+                    <!-- Top pointer pointing down -->
+                    <div class="roulette-pointer-top">▼</div>
+                    
                     <div class="roulette-strip" id="rouletteStrip">
                         @for (int i = 0; i < visibleCardCount; i++)
                         {
@@ -150,7 +182,9 @@
                             </div>
                         }
                     </div>
-                    <div class="roulette-pointer"></div>
+                    
+                    <!-- Bottom pointer pointing up -->
+                    <div class="roulette-pointer-bottom">▲</div>
                 </div>
             }
         </div>
@@ -273,6 +307,8 @@
     private string? _userEmail;
     private bool _hasRendered = false;
     private bool _roomJoined = false;
+    private bool _showDebugView = false;
+    private string? _roomCode;
 
     protected override async Task OnInitializedAsync()
     {
@@ -365,6 +401,9 @@
             {
                 Console.WriteLine($"  - {p.DisplayName} (Master: {p.IsMaster}, Connected: {p.IsConnected}, Vetos: {p.VetoPointsRemaining})");
             }
+
+            // Generate room code for display (6-character alphanumeric)
+            _roomCode = GenerateRoomCode();
 
             // Subscribe to real-time updates via notification service
             _notificationCallback = async (newState) =>
@@ -489,6 +528,23 @@
         return displayName.Length >= 2 
             ? displayName.Substring(0, 2).ToUpper() 
             : displayName.ToUpper();
+    }
+    
+    /// <summary>
+    /// Copy room link to clipboard
+    /// </summary>
+    private async Task CopyRoomLink()
+    {
+        try
+        {
+            var roomUrl = Navigation.Uri; // Current page URL
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", roomUrl);
+            Console.WriteLine($"[VotingRoom] Copied room URL to clipboard: {roomUrl}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[VotingRoom] Error copying to clipboard: {ex.Message}");
+        }
     }
     
     /// <summary>

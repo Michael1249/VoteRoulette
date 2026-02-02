@@ -666,16 +666,6 @@ h1:focus {
     position: relative;
 }
 
-.pointer {
-    text-align: center;
-    font-size: 3rem;
-    color: #ffd700;
-    margin-bottom: -10px;
-    z-index: 10;
-    position: relative;
-    filter: drop-shadow(0 2px 8px rgba(255, 215, 0, 0.5));
-}
-
 .roulette-container {
     width: 100%;
     height: 310px; /* 270px card + 40px padding */
@@ -700,23 +690,32 @@ h1:focus {
     will-change: transform;
 }
 
-.roulette-pointer {
+.roulette-pointer-top {
     position: absolute;
-    top: 50%;
+    top: 1px; /* Slightly shifted up for visual bias */
     left: 50%;
-    transform: translate(-50%, -50%);
-    width: 4px;
-    height: 80%;
-    background: linear-gradient(
-        to bottom,
-        transparent 0%,
-        rgba(255, 215, 0, 0.9) 20%,
-        rgba(255, 215, 0, 0.9) 80%,
-        transparent 100%
-    );
+    transform: translateX(-50%);
+    font-size: 1.8rem;
+    color: #ffd700;
+    z-index: 20;
     pointer-events: none;
-    z-index: 10;
-    box-shadow: 0 0 20px rgba(255, 215, 0, 0.5);
+    filter: drop-shadow(0 2px 8px rgba(255, 215, 0, 0.8));
+    text-shadow: 0 0 10px rgba(255, 215, 0, 0.5);
+    line-height: 1; /* Prevent affecting container height */
+}
+
+.roulette-pointer-bottom {
+    position: absolute;
+    bottom: 5px; /* Slightly shifted up for visual bias */
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 1.8rem;
+    color: #ffd700;
+    z-index: 20;
+    pointer-events: none;
+    filter: drop-shadow(0 2px 8px rgba(255, 215, 0, 0.8));
+    text-shadow: 0 0 10px rgba(255, 215, 0, 0.5);
+    line-height: 1; /* Prevent affecting container height */
 }
 
 .roulette-card {
@@ -932,22 +931,23 @@ h1:focus {
 .movie-details-section {
     flex: 0 0 auto;
     margin-bottom: 30px;
-    min-height: 200px;
+    min-height: 400px; /* Increased from 320px */
 }
 
 .details-container {
     display: flex;
-    gap: 30px;
+    gap: 35px; /* Increased from 30px */
     background: rgba(255, 255, 255, 0.08);
     border-radius: 16px;
-    padding: 25px;
+    padding: 35px; /* Increased from 30px */
     border: 1px solid rgba(255, 255, 255, 0.15);
+    min-height: 400px; /* Increased from 320px */
 }
 
 .details-poster {
-    flex: 0 0 180px;
-    width: 180px;
-    height: 270px;
+    flex: 0 0 240px; /* Increased from 200px */
+    width: 240px;
+    height: 360px; /* Increased from 300px */
     border-radius: 12px;
     overflow: hidden;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
@@ -1021,7 +1021,7 @@ h1:focus {
     display: flex;
     align-items: center;
     justify-content: center;
-    height: 200px;
+    min-height: 400px; /* Increased from 320px */
     background: rgba(255, 255, 255, 0.05);
     border-radius: 16px;
     border: 2px dashed rgba(255, 255, 255, 0.2);

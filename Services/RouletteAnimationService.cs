@@ -13,7 +13,7 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
     private readonly ILogger<RouletteAnimationService> _logger;
     
     // Animation constants
-    private const double IdleSpeed = 0.3; // cards per second (~20sec for 6 movies)
+    private const double IdleSpeed = 0.15; // cards per second (~40sec for 6 movies, 2x slower)
     private const int UpdateIntervalMs = 33; // ~30 FPS
     
     /// <summary>
