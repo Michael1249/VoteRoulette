@@ -48,9 +48,29 @@ public enum AnimationType
     Idle,
     
     /// <summary>
-    /// Accelerating then decelerating to target position.
+    /// Accelerating to blur speed.
     /// </summary>
-    Spinning,
+    SpinAccelerating,
+    
+    /// <summary>
+    /// At maximum blur speed, movement unclear.
+    /// </summary>
+    SpinBlur,
+    
+    /// <summary>
+    /// Decelerating from blur to stop.
+    /// </summary>
+    SpinDecelerating,
+    
+    /// <summary>
+    /// Centering position to exact integer (selected movie).
+    /// </summary>
+    SpinCentering,
+    
+    /// <summary>
+    /// Paused showing selected movie.
+    /// </summary>
+    SpinPaused,
     
     /// <summary>
     /// No movement (for debugging/testing).

@@ -88,11 +88,12 @@ function renderRoulette() {
     // Step 2: Position the strip to center the middle card
     // Account for left buffer cards + fractional scroll position
     const cardStep = 200; // 180px + 20px gap
+    const cardWidth = 180;
     const leftPadding = Math.floor(visibleCardCount / 2);
     
-    // Base offset: move strip left to center the middle card
-    // Then add fractional offset for smooth animation
-    const baseOffset = -(leftPadding * cardStep) - (cardStep / 2) + 90; // 90 = half card width
+    // Base offset: move strip so the center card's center aligns with screen center
+    // Center card is at: leftPadding * cardStep + cardWidth/2 from strip start
+    const baseOffset = -(leftPadding * cardStep + cardWidth / 2);
     const scrollOffset = -fractionalPart * cardStep;
     const totalOffset = baseOffset + scrollOffset;
     

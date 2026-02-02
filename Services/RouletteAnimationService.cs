@@ -12,8 +12,16 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
     private readonly IRoomNotificationService _notificationService;
     private readonly ILogger<RouletteAnimationService> _logger;
     
-    // Animation constants
-    private const double IdleSpeed = 0.15; // cards per second (~40sec for 6 movies, 2x slower)
+    // Animation configuration constants - tune these to adjust animation feel
+    private const double IdleSpeed = 0.15; // Normal idle drift speed (cards/sec)
+    private const double IdleAcceleration = 1.5; // How fast to normalize to idle speed
+    private const double SpinBlurSpeed = 30.0; // Target speed during blur phase
+    private const double SpinAcceleration = 40.0; // How fast to accelerate to blur
+    private const double SpinDamping = 0.99; // Exponential damping (0.95-0.98) - lower = faster slowdown
+    private const double SpinBlurDuration = 1.5; // Seconds at blur speed before decelerating
+    private const double CenteringForce = 1.0; // Magnet force pulling toward center (cards/sec^2)
+    private const double CenteringSnapDistance = 0.02; // Snap when this close to center
+    private const double PauseDuration = 10.0; // Seconds to pause showing selected movie
     private const int UpdateIntervalMs = 33; // ~30 FPS
     
     /// <summary>
@@ -24,7 +32,8 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
         public AnimationState State { get; set; } = new();
         public System.Threading.Timer? Timer { get; set; }
         public DateTime LastUpdate { get; set; } = DateTime.UtcNow;
-        public AnimationType PreviousType { get; set; } = AnimationType.Idle; // For resume
+        public DateTime? BlurStartTime { get; set; } // When blur phase started
+        public bool HasRandomJumped { get; set; } // Did random jump yet
     }
     
     public RouletteAnimationService(
@@ -53,12 +62,13 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
         anim.State = new AnimationState
         {
             Type = AnimationType.Idle,
-            Speed = IdleSpeed,
+            Speed = 0.0, // Start from zero, will accelerate smoothly
             Position = initialPosition,
             UpdatedAt = DateTime.UtcNow
         };
         anim.LastUpdate = DateTime.UtcNow;
-        anim.PreviousType = AnimationType.Idle;
+        anim.BlurStartTime = null;
+        anim.HasRandomJumped = false;
         
         // Create timer that updates position and broadcasts
         anim.Timer = new System.Threading.Timer(
@@ -89,98 +99,214 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
             return;
         }
         
-        // Calculate speed needed to reach target in specified duration
-        var distance = targetPosition - anim.State.Position;
-        var durationSeconds = durationMs / 1000.0;
-        var averageSpeed = Math.Abs(distance) / durationSeconds;
-        
-        anim.State.Type = AnimationType.Spinning;
-        anim.State.Speed = averageSpeed * 2; // Start with higher speed, will decelerate
+        // Start acceleration phase
+        anim.State.Type = AnimationType.SpinAccelerating;
         anim.State.TargetPosition = targetPosition;
-        anim.PreviousType = AnimationType.Spinning;
+        anim.BlurStartTime = null;
+        anim.HasRandomJumped = false;
         
         _logger.LogInformation(
-            "Started spin animation for room {RoomId}: {CurrentPos} → {TargetPos} in {Duration}ms",
-            roomId, anim.State.Position, targetPosition, durationMs);
-    }
-    
-    public void PauseAnimation(Guid roomId)
-    {
-        if (_animations.TryGetValue(roomId, out var anim))
-        {
-            anim.PreviousType = anim.State.Type;
-            anim.State.Type = AnimationType.Paused;
-            _logger.LogDebug("Paused animation for room {RoomId}", roomId);
-        }
-    }
-    
-    public void ResumeAnimation(Guid roomId)
-    {
-        if (_animations.TryGetValue(roomId, out var anim) && anim.State.Type == AnimationType.Paused)
-        {
-            anim.State.Type = anim.PreviousType;
-            anim.LastUpdate = DateTime.UtcNow; // Reset delta time
-            _logger.LogDebug("Resumed animation for room {RoomId}", roomId);
-        }
+            "Started spin animation for room {RoomId}: current pos {CurrentPos:F2}, target {TargetPos:F2}",
+            roomId, anim.State.Position, targetPosition);
     }
     
     /// <summary>
     /// Update animation position based on type and broadcast to all clients.
     /// Called by timer at ~30 FPS.
+    /// State machine with smooth speed normalization using dt.
     /// </summary>
     private void UpdateAndBroadcast(Guid roomId)
     {
         if (!_animations.TryGetValue(roomId, out var anim)) return;
         
         var now = DateTime.UtcNow;
-        var deltaSeconds = (now - anim.LastUpdate).TotalSeconds;
+        var dt = (now - anim.LastUpdate).TotalSeconds;
         anim.LastUpdate = now;
         
         // Cap delta to prevent huge jumps if timer is delayed
-        deltaSeconds = Math.Min(deltaSeconds, 0.1); // Max 100ms
+        dt = Math.Min(dt, 0.1);
         
         switch (anim.State.Type)
         {
             case AnimationType.Idle:
-                // Simple linear increment
-                anim.State.Position += anim.State.Speed * deltaSeconds;
+                // Gradually normalize speed to IdleSpeed using acceleration
+                if (anim.State.Speed < IdleSpeed)
+                {
+                    anim.State.Speed = Math.Min(
+                        anim.State.Speed + IdleAcceleration * dt,
+                        IdleSpeed);
+                }
+                else if (anim.State.Speed > IdleSpeed)
+                {
+                    anim.State.Speed = Math.Max(
+                        anim.State.Speed - IdleAcceleration * dt,
+                        IdleSpeed);
+                }
+                
+                // Move at current speed
+                anim.State.Position += anim.State.Speed * dt;
+                
+                _logger.LogDebug(
+                    "[IDLE] Room {RoomId} | Pos: {Pos:F4} | Speed: {Speed:F4}",
+                    roomId, anim.State.Position, anim.State.Speed);
                 break;
                 
-            case AnimationType.Spinning:
-                if (anim.State.TargetPosition.HasValue)
+            case AnimationType.SpinAccelerating:
+                // Gradually accelerate to blur speed
+                anim.State.Speed = Math.Min(
+                    anim.State.Speed + SpinAcceleration * dt,
+                    SpinBlurSpeed);
+                
+                anim.State.Position += anim.State.Speed * dt;
+                
+                _logger.LogDebug(
+                    "[ACCEL] Room {RoomId} | Pos: {Pos:F4} | Speed: {Speed:F4}",
+                    roomId, anim.State.Position, anim.State.Speed);
+                
+                // Transition to blur phase when speed reached
+                if (anim.State.Speed >= SpinBlurSpeed)
                 {
-                    var remaining = anim.State.TargetPosition.Value - anim.State.Position;
-                    var distance = Math.Abs(remaining);
-                    
-                    if (distance < 0.01)
+                    anim.State.Type = AnimationType.SpinBlur;
+                    anim.BlurStartTime = now;
+                    _logger.LogInformation(
+                        "[ACCEL->BLUR] Room {RoomId} reached blur speed {Speed:F2} cards/sec at pos {Pos:F4}",
+                        roomId, anim.State.Speed, anim.State.Position);
+                }
+                break;
+                
+            case AnimationType.SpinBlur:
+                // Maintain blur speed
+                anim.State.Position += anim.State.Speed * dt;
+                
+                _logger.LogDebug(
+                    "[BLUR] Room {RoomId} | Pos: {Pos:F4} | Speed: {Speed:F4}",
+                    roomId, anim.State.Position, anim.State.Speed);
+                
+                // Do random jump once during blur phase
+                if (!anim.HasRandomJumped && anim.BlurStartTime.HasValue)
+                {
+                    var blurElapsed = (now - anim.BlurStartTime.Value).TotalSeconds;
+                    if (blurElapsed >= SpinBlurDuration / 2.0)
                     {
-                        // Reached target - snap to exact position and return to idle
-                        anim.State.Position = anim.State.TargetPosition.Value;
-                        anim.State.Type = AnimationType.Idle;
-                        anim.State.Speed = IdleSpeed;
-                        anim.State.TargetPosition = null;
+                        var random = new Random();
+                        var jump = random.Next(30, 80);
+                        anim.State.Position += jump;
+                        anim.HasRandomJumped = true;
                         
-                        _logger.LogInformation("Spin animation completed for room {RoomId} at position {Position}",
-                            roomId, anim.State.Position);
+                        _logger.LogInformation(
+                            "[BLUR-JUMP] Room {RoomId} random jump: +{Jump} positions -> new pos {Pos:F4}",
+                            roomId, jump, anim.State.Position);
                     }
-                    else
+                }
+                
+                // Transition to deceleration after blur duration
+                if (anim.BlurStartTime.HasValue)
+                {
+                    var blurElapsed = (now - anim.BlurStartTime.Value).TotalSeconds;
+                    if (blurElapsed >= SpinBlurDuration)
                     {
-                        // Deceleration curve - slow down as we approach target
-                        // Using exponential ease-out: speed proportional to remaining distance
-                        var decelerationFactor = Math.Min(distance / 2.0, 1.0);
-                        var currentSpeed = anim.State.Speed * decelerationFactor;
-                        
-                        // Ensure minimum speed so we don't stall
-                        currentSpeed = Math.Max(currentSpeed, 0.5);
-                        
-                        var movement = Math.Min(currentSpeed * deltaSeconds, distance);
-                        anim.State.Position += Math.Sign(remaining) * movement;
+                        anim.State.Type = AnimationType.SpinDecelerating;
+                        _logger.LogInformation(
+                            "[BLUR->DECEL] Room {RoomId} starting deceleration from {Speed:F2} cards/sec at pos {Pos:F4}",
+                            roomId, anim.State.Speed, anim.State.Position);
                     }
                 }
                 break;
                 
+            case AnimationType.SpinDecelerating:
+                // Apply exponential damping (like real roulette friction)
+                // Speed decreases by percentage each frame - creates dramatic slowdown at end
+                anim.State.Speed = anim.State.Speed * Math.Pow(SpinDamping, dt * 30); // Normalize to ~30fps
+                
+                anim.State.Position += anim.State.Speed * dt;
+                
+                _logger.LogDebug(
+                    "[DECEL] Room {RoomId} | Pos: {Pos:F4} | Speed: {Speed:F4}",
+                    roomId, anim.State.Position, anim.State.Speed);
+                
+                // Transition to centering when speed reaches very low threshold
+                if (anim.State.Speed <= 0.05)
+                {
+                    anim.State.Type = AnimationType.SpinCentering;
+                    _logger.LogInformation(
+                        "[DECEL->CENTER] Room {RoomId} speed reached {Speed:F4}, entering centering at pos {Pos:F4}",
+                        roomId, anim.State.Speed, anim.State.Position);
+                }
+                break;
+                
+            case AnimationType.SpinCentering:
+                // Snap to nearest integer position (each integer represents a card center)
+                var targetCenter = Math.Round(anim.State.Position, MidpointRounding.AwayFromZero);
+                var distance = targetCenter - anim.State.Position;
+                var absDistance = Math.Abs(distance);
+                
+                _logger.LogDebug(
+                    "[CENTER] Room {RoomId} | Pos: {Pos:F4} | Speed: {Speed:F4} | Target: {Target:F0} | Dist: {Dist:F4}",
+                    roomId, anim.State.Position, anim.State.Speed, targetCenter, distance);
+                
+                // Check if close enough to snap
+                if (absDistance <= CenteringSnapDistance)
+                {
+                    // Snap to exact center position
+                    anim.State.Position = targetCenter;
+                    anim.State.Speed = 0;
+                    anim.State.Type = AnimationType.SpinPaused;
+                    anim.BlurStartTime = now; // Reuse for pause timing
+                    
+                    _logger.LogInformation(
+                        "[CENTER->PAUSE] Room {RoomId} SNAPPED to position {Pos:F0} - pausing for {Pause:F1}s",
+                        roomId, targetCenter, PauseDuration);
+                }
+                else
+                {
+                    // Apply magnetic force toward center (like spring/magnet)
+                    // Force is proportional to distance (closer = stronger pull)
+                    var force = CenteringForce * distance; // positive or negative
+                    anim.State.Speed += force * dt; // Adjust speed based on force
+                    
+                    // Move with current speed
+                    anim.State.Position += anim.State.Speed * dt;
+                    
+                    // Prevent overshooting by checking if we crossed the target
+                    if ((distance > 0 && anim.State.Position > targetCenter) ||
+                        (distance < 0 && anim.State.Position < targetCenter))
+                    {
+                        anim.State.Position = targetCenter;
+                        anim.State.Speed = 0;
+                    }
+                }
+                break;
+                
+            case AnimationType.SpinPaused:
+                // No movement during pause
+                if (!anim.BlurStartTime.HasValue)
+                {
+                    anim.BlurStartTime = now; // Start pause timer if not set
+                }
+                
+                var pauseElapsed = (now - anim.BlurStartTime.Value).TotalSeconds;
+                
+                _logger.LogDebug(
+                    "[PAUSE] Room {RoomId} | Pos: {Pos:F4} | Paused for {Elapsed:F1}/{Total:F1}s",
+                    roomId, anim.State.Position, pauseElapsed, PauseDuration);
+                
+                if (pauseElapsed >= PauseDuration)
+                {
+                    // Return to idle (will gradually accelerate to idle speed)
+                    anim.State.Type = AnimationType.Idle;
+                    anim.State.Speed = 0; // Start from zero for smooth acceleration
+                    anim.State.TargetPosition = null;
+                    anim.BlurStartTime = null;
+                    anim.HasRandomJumped = false; // Reset for next spin
+                    
+                    _logger.LogInformation(
+                        "[PAUSE->IDLE] Room {RoomId} returning to idle from position {Pos:F2}",
+                        roomId, anim.State.Position);
+                }
+                break;
+                
             case AnimationType.Paused:
-                // No movement
+                // No movement (debug/test state)
                 break;
         }
         

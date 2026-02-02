@@ -26,22 +26,10 @@ public interface IRouletteAnimationService
     
     /// <summary>
     /// Start spin animation to target position (called by master when spinning wheel).
-    /// Animation will accelerate then decelerate to land exactly on target.
+    /// Enters smooth state machine: Accelerate → Blur → Decelerate → Center → Pause → Idle.
     /// </summary>
     /// <param name="roomId">Room to animate</param>
-    /// <param name="targetPosition">Position to land on (movie index)</param>
-    /// <param name="durationMs">Total duration of spin animation</param>
+    /// <param name="targetPosition">Target position (used for final centering)</param>
+    /// <param name="durationMs">Not used - animation timing controlled by state machine</param>
     void StartSpinAnimation(Guid roomId, double targetPosition, int durationMs);
-    
-    /// <summary>
-    /// Pause animation (for debugging/testing).
-    /// Position remains frozen at current value.
-    /// </summary>
-    void PauseAnimation(Guid roomId);
-    
-    /// <summary>
-    /// Resume paused animation.
-    /// Returns to previous animation type (Idle or Spinning).
-    /// </summary>
-    void ResumeAnimation(Guid roomId);
 }

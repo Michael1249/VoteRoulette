@@ -62,7 +62,7 @@
                 <strong style="color: #ffd700; display: block; margin-bottom: 8px;">⚡ ANIMATION STATE:</strong>
                 <div style="color: #00ff00; font-size: 11px;">
                     <div>Position: <span style="color: #ffaa00;">@animationState.Position.ToString("F4")</span></div>
-                    <div>Type: <span style="color: @(animationState.Type == AnimationType.Idle ? "#00ff00" : animationState.Type == AnimationType.Spinning ? "#ff00ff" : "#ffaa00")">@animationState.Type</span></div>
+                    <div>Type: <span style="color: @(animationState.Type == AnimationType.Idle ? "#00ff00" : animationState.Type == AnimationType.Paused ? "#ff0000" : "#ff00ff")">@animationState.Type</span></div>
                     <div>Speed: <span style="color: #00ffff;">@animationState.Speed.ToString("F2")</span> cards/sec</div>
                     @if (animationState.TargetPosition.HasValue)
                     {
@@ -284,7 +284,9 @@
         
         @if (isMaster)
         {
-            <button class="btn-spin">SPIN</button>
+            <button class="btn-spin" @onclick="HandleSpinClick" disabled="@isSpinning">
+                @(isSpinning ? "⏹️ CANCEL" : "⚡ SPIN")
+            </button>
             <button class="btn-start">START (30s)</button>
             <button class="btn-reset">RESET</button>
         }
@@ -322,6 +324,13 @@
     private List<RoomActionDto> displayedActions = new();
     private bool isLoadingMoreHistory = false;
     private int historyLoadBatchSize = 50;
+    
+    // Animation state
+    private bool isSpinning => animationState?.Type == AnimationType.SpinAccelerating 
+                             || animationState?.Type == AnimationType.SpinBlur
+                             || animationState?.Type == AnimationType.SpinDecelerating
+                             || animationState?.Type == AnimationType.SpinCentering
+                             || animationState?.Type == AnimationType.SpinPaused;
 
     protected override async Task OnInitializedAsync()
     {
@@ -402,8 +411,8 @@
                     displayedActions = roomState.RecentActions.OrderBy(a => a.OccurredAt).ToList();
                 }
                 
-                // Update UI on Blazor thread - fire and forget to prevent blocking
-                _ = InvokeAsync(StateHasChanged);
+                // Update UI on Blazor thread - must be synchronous to ensure state update
+                await InvokeAsync(StateHasChanged);
                 
                 // Auto-scroll history to show latest
                 _ = ScrollHistoryToBottom();
@@ -492,6 +501,33 @@
         {
             Console.WriteLine($"[VotingRoom] Error refreshing state: {ex.Message}");
             errorMessage = $"Error refreshing: {ex.Message}";
+        }
+    }
+    
+    /// <summary>
+    /// Handle SPIN button click - starts spin animation or cancels if already spinning.
+    /// </summary>
+    private async Task HandleSpinClick()
+    {
+        try
+        {
+            if (isSpinning)
+            {
+                // Cancel active spin
+                Console.WriteLine($"[VotingRoom] Cancelling spin animation");
+                await RoomService.CancelSpinAsync(roomId, participantId);
+            }
+            else
+            {
+                // Start new spin
+                Console.WriteLine($"[VotingRoom] Starting spin animation");
+                await RoomService.SpinWheelAsync(roomId, participantId);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[VotingRoom] Error during spin: {ex.Message}");
+            errorMessage = $"Spin failed: {ex.Message}";
         }
     }
 
@@ -756,6 +792,9 @@
             {
                 animationState = newState;
                 await OnAnimationStateChanged(newState);
+                
+                // Ensure UI updates when animation state changes (for button text)
+                await InvokeAsync(StateHasChanged);
             };
             NotificationService.SubscribeToAnimation(roomId, _animationCallback);
         }

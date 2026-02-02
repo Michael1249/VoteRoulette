@@ -12,6 +12,7 @@ public class RoomService : IRoomService
     private readonly ILogger<RoomService> _logger;
     private readonly IRoomConnectionService? _connectionService;
     private readonly IRoomNotificationService? _notificationService;
+    private readonly IRouletteAnimationService? _animationService;
     private const int DefaultVetoPoints = 3;
     private const int DefaultCountdownDuration = 30; // seconds
     
@@ -22,12 +23,14 @@ public class RoomService : IRoomService
         ApplicationDbContext context, 
         ILogger<RoomService> logger, 
         IRoomConnectionService? connectionService = null,
-        IRoomNotificationService? notificationService = null)
+        IRoomNotificationService? notificationService = null,
+        IRouletteAnimationService? animationService = null)
     {
         _context = context;
         _logger = logger;
         _connectionService = connectionService;
         _notificationService = notificationService;
+        _animationService = animationService;
     }
 
     public async Task<RoomState> GetRoomStateAsync(Guid roomId)
@@ -463,6 +466,39 @@ public class RoomService : IRoomService
         var random = new Random();
         var selectedMovieId = movieIds[random.Next(movieIds.Count)];
 
+        // Calculate target position for animation (movie index in ordered list)
+        var orderedMovies = room.List.MovieListItems
+            .OrderBy(m => m.AddedAt)
+            .Select(m => m.MovieId)
+            .ToList();
+        var targetIndex = orderedMovies.IndexOf(selectedMovieId);
+        
+        // Get current animation position to ensure forward spin
+        var currentState = _animationService?.GetAnimationState(roomId);
+        var currentPos = currentState?.Position ?? 0.0;
+        var movieCount = orderedMovies.Count;
+        
+        // Calculate target with wrapping - always spin forward
+        double targetPosition = targetIndex;
+        var normalizedCurrent = currentPos % movieCount;
+        
+        // If target is behind current position, add full cycle to spin forward
+        if (targetIndex <= normalizedCurrent)
+        {
+            targetPosition = currentPos - normalizedCurrent + targetIndex + movieCount;
+        }
+        else
+        {
+            targetPosition = currentPos - normalizedCurrent + targetIndex;
+        }
+        
+        // Start spin animation (3.8 seconds to target)
+        _animationService?.StartSpinAnimation(roomId, targetPosition, durationMs: 3800);
+        
+        _logger.LogInformation(
+            "Starting spin animation for room {RoomId}: {CurrentPos:F2} → {TargetPos:F2} (movie index {MovieIndex})",
+            roomId, currentPos, targetPosition, targetIndex);
+
         // Store selection in room metadata (we'll use RoomAction for this)
         await SetCurrentCandidateAsync(roomId, selectedMovieId, isWinner: false);
 
@@ -475,6 +511,13 @@ public class RoomService : IRoomService
     public async Task<RoomState> CancelSpinAsync(Guid roomId, Guid participantId)
     {
         await ValidateMasterAsync(roomId, participantId);
+
+        // Return animation to idle state
+        var currentState = _animationService?.GetAnimationState(roomId);
+        if (currentState != null)
+        {
+            _animationService?.StartIdleAnimation(roomId, currentState.Position);
+        }
 
         // Clear current candidate
         await SetCurrentCandidateAsync(roomId, null, isWinner: false);
