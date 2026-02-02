@@ -423,8 +423,8 @@
                 
                 roomState = newState;
                 
-                // Update UI on Blazor thread
-                await InvokeAsync(StateHasChanged);
+                // Update UI on Blazor thread - fire and forget to prevent blocking
+                _ = InvokeAsync(StateHasChanged);
             };
             
             NotificationService.Subscribe(roomId, _notificationCallback);
@@ -516,10 +516,19 @@
     {
         try
         {
-            var iAmMaster = roomState?.Participants.FirstOrDefault(p => p.ParticipantId == participantId)?.IsMaster ?? false;
-            if (!iAmMaster)
+            var currentUser = roomState?.Participants.FirstOrDefault(p => p.ParticipantId == participantId);
+            var currentMaster = roomState?.Participants.FirstOrDefault(p => p.IsMaster);
+            
+            if (currentUser == null || currentMaster == null)
             {
-                Console.WriteLine($"[VotingRoom] Cannot transfer master - user is not master");
+                Console.WriteLine($"[VotingRoom] Cannot transfer - missing user or master data");
+                return;
+            }
+            
+            // User must be the current master to transfer
+            if (currentUser.ParticipantId != currentMaster.ParticipantId)
+            {
+                Console.WriteLine($"[VotingRoom] Cannot transfer master - user is not master (current master: {currentMaster.DisplayName})");
                 return;
             }
 
@@ -530,8 +539,9 @@
                 return;
             }
 
-            Console.WriteLine($"[VotingRoom] Transferring master to {target?.DisplayName}");
-            await RoomService.TransferMasterAsync(roomId, participantId, targetParticipantId);
+            Console.WriteLine($"[VotingRoom] Transferring master from {currentMaster.DisplayName} to {target?.DisplayName}");
+            // Use currentMaster.ParticipantId (from roomState) instead of component's participantId
+            await RoomService.TransferMasterAsync(roomId, currentMaster.ParticipantId, targetParticipantId);
         }
         catch (Exception ex)
         {
@@ -613,7 +623,8 @@
                 speed = animationState.Speed
             };
             
-            await JS.InvokeVoidAsync("initializeRoulette", movies, initialState);
+            // Fire-and-forget to prevent blocking if circuit is disposing
+            _ = JS.InvokeVoidAsync("initializeRoulette", movies, initialState);
             
             // Subscribe to animation state updates
             _animationCallback = async (newState) =>
@@ -650,7 +661,8 @@
     {
         try
         {
-            await JS.InvokeVoidAsync("updateAnimationState", new
+            // Fire-and-forget to prevent blocking
+            _ = JS.InvokeVoidAsync("updateAnimationState", new
             {
                 position = newState.Position,
                 type = newState.Type.ToString(),
@@ -674,7 +686,8 @@
         try
         {
             // Clean up roulette animation
-            await JS.InvokeVoidAsync("cleanupRoulette");
+            // Fire-and-forget cleanup
+            _ = JS.InvokeVoidAsync("cleanupRoulette");
         }
         catch (Exception ex)
         {
@@ -689,30 +702,23 @@
             Console.WriteLine($"[VotingRoom] Unsubscribed from animation notifications");
         }
 
-        // Clear room context from bridge
-        RoomContextBridge.ClearRoomContext();
-        Console.WriteLine($"[VotingRoom] Cleared room context from bridge");
-
-        // Unsubscribe from notifications
+        // CRITICAL: Unsubscribe from notifications BEFORE leaving room
+        // This prevents deadlock when LeaveRoomAsync triggers NotifyRoomStateChangedAsync
+        // which would try to invoke StateHasChanged on a disposing component
         if (_notificationCallback != null)
         {
             NotificationService.Unsubscribe(roomId, _notificationCallback);
             Console.WriteLine($"[VotingRoom] Unsubscribed from room {roomId} notifications");
         }
 
-        // Leave room (this will notify other participants)
-        if (participantId != Guid.Empty)
-        {
-            try
-            {
-                Console.WriteLine($"[VotingRoom] Leaving room with connectionId {_connectionId[..8]}...");
-                await RoomService.LeaveRoomAsync(roomId, participantId, _connectionId);
-                Console.WriteLine($"[VotingRoom] Successfully left room");
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[VotingRoom] Error leaving room: {ex.Message}");
-            }
-        }
+        // Clear room context from bridge
+        RoomContextBridge.ClearRoomContext();
+        Console.WriteLine($"[VotingRoom] Cleared room context from bridge");
+
+        // NOTE: We do NOT call LeaveRoomAsync here
+        // The SignalR Hub's OnDisconnectedAsync will handle the room leave
+        // with its own properly-scoped DbContext when the circuit actually disconnects.
+        // This prevents "Cannot access disposed context" errors and keeps disposal instant.
+        Console.WriteLine($"[VotingRoom] Component disposed. Hub will handle disconnect.");
     }
 }

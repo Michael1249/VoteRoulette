@@ -713,7 +713,11 @@ public class RoomService : IRoomService
 
     private async Task ValidateMasterAsync(Guid roomId, Guid participantId)
     {
+        // Clear tracked entities to force fresh read from database
+        _context.ChangeTracker.Clear();
+        
         var participant = await _context.RoomParticipants
+            .AsNoTracking()
             .FirstOrDefaultAsync(p => p.ParticipantId == participantId && p.RoomId == roomId);
 
         if (participant == null)

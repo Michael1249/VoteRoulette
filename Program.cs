@@ -9,6 +9,17 @@ using MoviePickerApp.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Configure file logging with timestamps
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
+
+// Create logs directory if it doesn't exist
+var logsDir = Path.Combine(Directory.GetCurrentDirectory(), "Logs");
+Directory.CreateDirectory(logsDir);
+
+var logFilePath = Path.Combine(logsDir, $"app-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+builder.Logging.AddFile(logFilePath);
+
 // Add database context and Identity - skip in test environment (tests will configure their own)
 if (builder.Environment.EnvironmentName != "Test")
 {
@@ -63,6 +74,14 @@ builder.Services.AddSignalR();
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
+
+// Configure Blazor Server circuit options to prevent blocking on page refresh
+builder.Services.Configure<Microsoft.AspNetCore.Components.Server.CircuitOptions>(options =>
+{
+    options.DisconnectedCircuitRetentionPeriod = TimeSpan.FromSeconds(3); // Default is 3 minutes!
+    options.DisconnectedCircuitMaxRetained = 100;
+    options.JSInteropDefaultCallTimeout = TimeSpan.FromSeconds(60);
+});
 
 // Add HTTP context accessor for redirects
 builder.Services.AddHttpContextAccessor();
