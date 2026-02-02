@@ -236,8 +236,13 @@
                     @foreach (var participant in roomState.Participants.Where(p => p.IsConnected).OrderBy(p => p.JoinedAt))
                     {
                         var isMe = participant.ParticipantId == participantId;
+                        var iAmMaster = roomState.Participants.FirstOrDefault(p => p.ParticipantId == participantId)?.IsMaster ?? false;
+                        var canTransfer = iAmMaster && !participant.IsMaster;
+                        
                         <div class="participant-avatar">
-                            <div class="avatar-circle">
+                            <div class="avatar-circle @(canTransfer ? "clickable" : "")" 
+                                 @onclick="@(() => OnCircleClick(participant.ParticipantId))"
+                                 style="@(canTransfer ? "cursor: pointer;" : "")">
                                 @if (participant.IsMaster)
                                 {
                                     <span class="crown-icon">👑</span>
@@ -504,6 +509,34 @@
         {
             Console.WriteLine($"[VotingRoom] Error refreshing state: {ex.Message}");
             errorMessage = $"Error refreshing: {ex.Message}";
+        }
+    }
+
+    private async Task OnCircleClick(Guid targetParticipantId)
+    {
+        try
+        {
+            var iAmMaster = roomState?.Participants.FirstOrDefault(p => p.ParticipantId == participantId)?.IsMaster ?? false;
+            if (!iAmMaster)
+            {
+                Console.WriteLine($"[VotingRoom] Cannot transfer master - user is not master");
+                return;
+            }
+
+            var target = roomState?.Participants.FirstOrDefault(p => p.ParticipantId == targetParticipantId);
+            if (target?.IsMaster == true)
+            {
+                Console.WriteLine($"[VotingRoom] Target is already master");
+                return;
+            }
+
+            Console.WriteLine($"[VotingRoom] Transferring master to {target?.DisplayName}");
+            await RoomService.TransferMasterAsync(roomId, participantId, targetParticipantId);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[VotingRoom] Error transferring master: {ex.Message}");
+            errorMessage = $"Failed to transfer master: {ex.Message}";
         }
     }
 

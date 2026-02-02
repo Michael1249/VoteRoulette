@@ -666,7 +666,15 @@ public class RoomService : IRoomService
             NewMasterId = targetParticipantId
         });
 
-        return await GetRoomStateAsync(roomId);
+        var roomState = await GetRoomStateAsync(roomId);
+        
+        // Notify all subscribers of the updated room state
+        if (_notificationService != null)
+        {
+            await _notificationService.NotifyRoomStateChangedAsync(roomId, roomState);
+        }
+        
+        return roomState;
     }
 
     public async Task<RoomState> CompleteCountdownAsync(Guid roomId)
