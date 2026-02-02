@@ -239,23 +239,35 @@
                         var iAmMaster = roomState.Participants.FirstOrDefault(p => p.ParticipantId == participantId)?.IsMaster ?? false;
                         var canTransfer = iAmMaster && !participant.IsMaster;
                         
+                        // Capture participant reference outside the loop for proper closure
+                        var currentParticipant = participant;
+                        
                         <div class="participant-avatar">
                             <div class="avatar-circle @(canTransfer ? "clickable" : "")" 
-                                 @onclick="@(() => OnCircleClick(participant.ParticipantId))"
+                                 @onclick="@(() => OnCircleClick(currentParticipant.ParticipantId))"
                                  style="@(canTransfer ? "cursor: pointer;" : "")">
-                                @if (participant.IsMaster)
+                                @if (currentParticipant.IsMaster)
                                 {
                                     <span class="crown-icon">👑</span>
                                 }
-                                <span class="avatar-initials">@GetInitials(participant.DisplayName)</span>
+                                <span class="avatar-initials">@GetInitials(currentParticipant.DisplayName)</span>
                             </div>
                             <div class="avatar-name @(isMe ? "is-me" : "")">
-                                @participant.DisplayName
+                                @currentParticipant.DisplayName
                             </div>
-                            <div class="veto-indicator">
+                            <div class="veto-indicator @(iAmMaster ? "master-clickable" : "")">
                                 @for (int i = 0; i < roomState.DefaultVetoPoints; i++)
                                 {
-                                    <span class="veto-square @(i < participant.VetoPointsRemaining ? "filled" : "empty")"></span>
+                                    // Capture loop variables for proper closure
+                                    var squareIndex = i;
+                                    var squareNumber = squareIndex + 1;
+                                    var isFilled = squareIndex < currentParticipant.VetoPointsRemaining;
+                                    var targetId = currentParticipant.ParticipantId;
+                                    var currentVotes = currentParticipant.VetoPointsRemaining;
+                                    
+                                    <span class="veto-square @(isFilled ? "filled" : "empty") @(iAmMaster ? "clickable" : "")"
+                                          @onclick="@(async () => await OnVoteSquareClick(targetId, squareNumber, currentVotes))"
+                                          @onclick:stopPropagation="true"></span>
                                 }
                             </div>
                         </div>
@@ -317,16 +329,12 @@
 
     protected override async Task OnInitializedAsync()
     {
-        Console.WriteLine($"[VotingRoom] OnInitializedAsync starting. ListId: {ListId}, ConnectionId: {_connectionId[..8]}...");
         try
         {
             // Get current user info
             var authState = await AuthStateProvider.GetAuthenticationStateAsync();
             var user = authState.User;
             var tempUserId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-            
-            // Debug logging
-            Console.WriteLine($"[VotingRoom] Auth check - IsAuthenticated: {user.Identity?.IsAuthenticated}, Name: '{user.Identity?.Name}', UserId: {tempUserId}");
             
             // Check if this is a REAL authenticated user (not guest)
             bool isReallyAuthenticated = user.Identity?.IsAuthenticated == true 
@@ -343,7 +351,6 @@
                 var appUser = await UserManager.FindByIdAsync(tempUserId);
                 _displayName = appUser?.DisplayName ?? user.Identity.Name;
                 _userEmail = appUser?.Email ?? "Unknown";
-                Console.WriteLine($"[VotingRoom] Using authenticated name from database: {_displayName}");
                 
                 // Use ListId as RoomId (1:1 relationship)
                 roomId = ListId;
@@ -354,7 +361,6 @@
             else
             {
                 // For guests: Wait for OnAfterRenderAsync to load/generate guestId from localStorage
-                Console.WriteLine($"[VotingRoom] Guest detected - will load/generate guestId after first render");
                 roomId = ListId;
             }
         }
@@ -372,17 +378,8 @@
         
         try
         {
-            Console.WriteLine($"[VotingRoom] Joining room {roomId} as '{_displayName}' with userId: '{_userId}'");
             roomState = await RoomService.JoinRoomAsync(roomId, _displayName!, _userId, _connectionId);
             _roomJoined = true;
-            
-            // Debug: Log all participants
-            Console.WriteLine($"[VotingRoom] Room has {roomState.Participants.Count} participants:");
-            foreach (var p in roomState.Participants)
-            {
-                Console.WriteLine($"  - DisplayName: '{p.DisplayName}', UserId: '{p.UserId}', ParticipantId: {p.ParticipantId}");
-            }
-            Console.WriteLine($"[VotingRoom] Looking for participant with UserId='{_userId}' OR DisplayName='{_displayName}'");
             
             // Find our participant ID
             var myParticipant = roomState.Participants.FirstOrDefault(p => 
@@ -390,21 +387,9 @@
             if (myParticipant != null)
             {
                 participantId = myParticipant.ParticipantId;
-                Console.WriteLine($"[VotingRoom] Joined successfully. ParticipantId: {participantId}");
                 
                 // Set room context in the bridge service for cross-component communication
                 RoomContextBridge.SetRoomContext(roomId, participantId);
-                Console.WriteLine($"[VotingRoom] Set room context in bridge: roomId={roomId}, participantId={participantId}");
-            }
-            else
-            {
-                Console.WriteLine($"[VotingRoom] ERROR: Could not find participant in room state!");
-            }
-            
-            Console.WriteLine($"[VotingRoom] Room state loaded. Participants: {roomState.Participants.Count}");
-            foreach (var p in roomState.Participants)
-            {
-                Console.WriteLine($"  - {p.DisplayName} (Master: {p.IsMaster}, Connected: {p.IsConnected}, Vetos: {p.VetoPointsRemaining})");
             }
 
             // Generate room code for display (6-character alphanumeric)
@@ -413,14 +398,6 @@
             // Subscribe to real-time updates via notification service
             _notificationCallback = async (newState) =>
             {
-                Console.WriteLine($"[VotingRoom] Received real-time update. Participants: {newState.Participants.Count}");
-                
-                // Log participant names for debugging
-                foreach (var p in newState.Participants)
-                {
-                    Console.WriteLine($"  - {p.DisplayName} (Master: {p.IsMaster}, Connected: {p.IsConnected}, Vetos: {p.VetoPointsRemaining})");
-                }
-                
                 roomState = newState;
                 
                 // Update UI on Blazor thread - fire and forget to prevent blocking
@@ -428,7 +405,6 @@
             };
             
             NotificationService.Subscribe(roomId, _notificationCallback);
-            Console.WriteLine($"[VotingRoom] Subscribed to real-time notifications for room {roomId}");
         }
         catch (Exception ex)
         {
@@ -466,8 +442,6 @@
                     _userId = guestId;
                     _displayName = displayName;
                     
-                    Console.WriteLine($"[VotingRoom] Guest identity from service - guestId: {_userId[..20]}..., displayName: {_displayName}");
-                    
                     // Now join the room with persistent guestId
                     await JoinRoomAsync();
                     StateHasChanged();
@@ -501,9 +475,7 @@
     {
         try
         {
-            Console.WriteLine($"[VotingRoom] Manual refresh requested for {roomId}");
             roomState = await RoomService.GetRoomStateAsync(roomId);
-            Console.WriteLine($"[VotingRoom] State refreshed. Participants: {roomState.Participants.Count}");
         }
         catch (Exception ex)
         {
@@ -519,29 +491,18 @@
             var currentUser = roomState?.Participants.FirstOrDefault(p => p.ParticipantId == participantId);
             var currentMaster = roomState?.Participants.FirstOrDefault(p => p.IsMaster);
             
-            if (currentUser == null || currentMaster == null)
-            {
-                Console.WriteLine($"[VotingRoom] Cannot transfer - missing user or master data");
-                return;
-            }
+            if (currentUser == null || currentMaster == null) return;
             
             // User must be the current master to transfer
-            if (currentUser.ParticipantId != currentMaster.ParticipantId)
-            {
-                Console.WriteLine($"[VotingRoom] Cannot transfer master - user is not master (current master: {currentMaster.DisplayName})");
-                return;
-            }
+            if (currentUser.ParticipantId != currentMaster.ParticipantId) return;
 
             var target = roomState?.Participants.FirstOrDefault(p => p.ParticipantId == targetParticipantId);
-            if (target?.IsMaster == true)
-            {
-                Console.WriteLine($"[VotingRoom] Target is already master");
-                return;
-            }
+            if (target?.IsMaster == true) return;
 
-            Console.WriteLine($"[VotingRoom] Transferring master from {currentMaster.DisplayName} to {target?.DisplayName}");
-            // Use currentMaster.ParticipantId (from roomState) instead of component's participantId
-            await RoomService.TransferMasterAsync(roomId, currentMaster.ParticipantId, targetParticipantId);
+            var updatedState = await RoomService.TransferMasterAsync(roomId, currentMaster.ParticipantId, targetParticipantId);
+            
+            // Notify all participants of the state change
+            await NotificationService.NotifyRoomStateChangedAsync(roomId, updatedState);
         }
         catch (Exception ex)
         {
@@ -557,6 +518,30 @@
         return new string(Enumerable.Range(0, 6)
             .Select(_ => chars[random.Next(chars.Length)])
             .ToArray());
+    }
+
+    private async Task OnVoteSquareClick(Guid targetParticipantId, int squareNumber, int currentVotes)
+    {
+        try
+        {
+            if (roomState == null) return;
+            
+            var currentUser = roomState?.Participants.FirstOrDefault(p => p.ParticipantId == participantId);
+            if (currentUser == null || !currentUser.IsMaster) return;
+            
+            // Calculate new votes: if clicking last filled square, decrement; otherwise set to square number
+            int newVotes = (currentVotes == squareNumber) ? squareNumber - 1 : squareNumber;
+            
+            var updatedState = await RoomService.SetVetoPointsAsync(roomId, participantId, targetParticipantId, newVotes);
+            
+            // Notify all participants of the state change
+            await NotificationService.NotifyRoomStateChangedAsync(roomId, updatedState);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[VotingRoom] Error setting veto points: {ex.Message}");
+            errorMessage = $"Failed to adjust votes: {ex.Message}";
+        }
     }
 
     private string GetInitials(string displayName)
@@ -633,8 +618,6 @@
                 await OnAnimationStateChanged(newState);
             };
             NotificationService.SubscribeToAnimation(roomId, _animationCallback);
-            
-            Console.WriteLine($"[VotingRoom] Initialized roulette with {movies.Length} movies at position {animationState.Position}");
         }
         catch (Exception ex)
         {
@@ -650,7 +633,6 @@
     {
         // Note: This is static, so we can't update instance field directly
         // JavaScript will handle card creation via DOM manipulation
-        Console.WriteLine($"[Roulette] JS requested {count} visible cards");
         return Task.CompletedTask;
     }
     
@@ -681,44 +663,33 @@
 
     public async ValueTask DisposeAsync()
     {
-        Console.WriteLine($"[VotingRoom] Component disposing...");
-        
         try
         {
-            // Clean up roulette animation
-            // Fire-and-forget cleanup
+            // Clean up roulette animation (fire-and-forget)
             _ = JS.InvokeVoidAsync("cleanupRoulette");
         }
-        catch (Exception ex)
+        catch
         {
             // Ignore JS interop errors during dispose
-            Console.WriteLine($"[VotingRoom] Error cleaning up roulette (expected during dispose): {ex.Message}");
         }
         
         // Unsubscribe from animation notifications
         if (_animationCallback != null)
         {
             NotificationService.UnsubscribeFromAnimation(roomId, _animationCallback);
-            Console.WriteLine($"[VotingRoom] Unsubscribed from animation notifications");
         }
 
-        // CRITICAL: Unsubscribe from notifications BEFORE leaving room
-        // This prevents deadlock when LeaveRoomAsync triggers NotifyRoomStateChangedAsync
-        // which would try to invoke StateHasChanged on a disposing component
+        // Unsubscribe from room state notifications
         if (_notificationCallback != null)
         {
             NotificationService.Unsubscribe(roomId, _notificationCallback);
-            Console.WriteLine($"[VotingRoom] Unsubscribed from room {roomId} notifications");
         }
 
         // Clear room context from bridge
         RoomContextBridge.ClearRoomContext();
-        Console.WriteLine($"[VotingRoom] Cleared room context from bridge");
 
         // NOTE: We do NOT call LeaveRoomAsync here
         // The SignalR Hub's OnDisconnectedAsync will handle the room leave
         // with its own properly-scoped DbContext when the circuit actually disconnects.
-        // This prevents "Cannot access disposed context" errors and keeps disposal instant.
-        Console.WriteLine($"[VotingRoom] Component disposed. Hub will handle disconnect.");
     }
 }
