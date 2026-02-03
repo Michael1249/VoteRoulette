@@ -909,8 +909,19 @@
         // Clear room context from bridge
         RoomContextBridge.ClearRoomContext();
 
-        // NOTE: We do NOT call LeaveRoomAsync here
-        // The SignalR Hub's OnDisconnectedAsync will handle the room leave
-        // with its own properly-scoped DbContext when the circuit actually disconnects.
+        // Call LeaveRoomAsync to trigger disconnect handling
+        // Note: Blazor circuit stays alive during same-app navigation (e.g., /room → /browse)
+        // so the Hub's OnDisconnectedAsync won't fire automatically. We must explicitly leave.
+        if (participantId != Guid.Empty)
+        {
+            try
+            {
+                await RoomService.LeaveRoomAsync(roomId, participantId, _connectionId);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[VotingRoom] LeaveRoomAsync failed: {ex.Message}");
+            }
+        }
     }
 }

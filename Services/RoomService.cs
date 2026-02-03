@@ -521,7 +521,10 @@ public class RoomService : IRoomService
             {
                 try
                 {
-                    logger?.LogInformation("Spin complete callback started for room {RoomId}, landed at position {Position}", roomId, landedPosition);
+                    // Calculate which movie the animation actually landed on
+                    var movieCount = orderedMovies.Count;
+                    var movieIndex = ((landedPosition % movieCount) + movieCount) % movieCount;
+                    var actualMovieId = orderedMovies[movieIndex];
                     
                     // Check for null services
                     if (notificationSvc == null)
@@ -536,32 +539,43 @@ public class RoomService : IRoomService
                         return;
                     }
                     
-                    // Calculate which movie the animation actually landed on
-                    var normalizedPosition = landedPosition % orderedMovies.Count;
-                    var actualMovieId = orderedMovies[normalizedPosition];
-                    
-                    // Update the WheelSpun action with the ACTUAL landed movie (in case it differs from target due to rounding)
-                    using var scope = serviceProvider.CreateScope();
-                    var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-                    var spinAction = await context.RoomActions
-                        .Where(a => a.RoomId == roomId && a.ActionType == "WheelSpun")
-                        .OrderByDescending(a => a.OccurredAt)
-                        .FirstOrDefaultAsync();
-                    
-                    if (spinAction != null)
+                    // Update the WheelSpun action with the actual movie ID - using separate scope to ensure persistence
+                    Guid updatedActionId = Guid.Empty;
+                    using (var scope = serviceProvider.CreateScope())
                     {
-                        // Update metadata with actual landed movie
-                        spinAction.Metadata = JsonSerializer.Serialize(new { MovieId = actualMovieId });
-                        spinAction.TargetMovieId = actualMovieId;
-                        await context.SaveChangesAsync();
+                        var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                        var spinAction = await context.RoomActions
+                            .Where(a => a.RoomId == roomId && a.ActionType == "WheelSpun")
+                            .OrderByDescending(a => a.OccurredAt)
+                            .FirstOrDefaultAsync();
+                        
+                        if (spinAction != null)
+                        {
+                            updatedActionId = spinAction.ActionId;
+                            
+                            // Update metadata with actual movie ID
+                            spinAction.Metadata = JsonSerializer.Serialize(new { MovieId = actualMovieId });
+                            spinAction.TargetMovieId = actualMovieId;
+                            
+                            // Mark ONLY the changed properties as modified to avoid overwriting other fields
+                            context.Entry(spinAction).Property(x => x.Metadata).IsModified = true;
+                            context.Entry(spinAction).Property(x => x.TargetMovieId).IsModified = true;
+                            
+                            await context.SaveChangesAsync();
+                            
+                            // Detach the entity to prevent EF Core from tracking stale state
+                            context.Entry(spinAction).State = EntityState.Detached;
+                        }
+                        // Scope disposes here, ensuring SaveChanges is committed
                     }
                     
                     // Get updated room state and broadcast
-                    var roomService = scope.ServiceProvider.GetRequiredService<IRoomService>();
-                    var updatedState = await roomService.GetRoomStateAsync(roomId);
-                    await notificationSvc.NotifyRoomStateChangedAsync(roomId, updatedState);
-                    
-                    logger?.LogInformation("Revealed candidate movie {MovieId} at position {Position} for room {RoomId}", actualMovieId, landedPosition, roomId);
+                    using (var broadcastScope = serviceProvider.CreateScope())
+                    {
+                        var roomService = broadcastScope.ServiceProvider.GetRequiredService<IRoomService>();
+                        var updatedState = await roomService.GetRoomStateAsync(roomId);
+                        await notificationSvc.NotifyRoomStateChangedAsync(roomId, updatedState);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -575,6 +589,7 @@ public class RoomService : IRoomService
 
         // Don't set candidate yet - wait for animation to complete
         await _context.SaveChangesAsync();
+        // Create action with target movie for immediate display - callback will update with actual landed movie
         await LogActionAsync(roomId, "WheelSpun", participantId, new { MovieId = selectedMovieId });
 
         // Return current state (without candidate)
@@ -878,8 +893,9 @@ public class RoomService : IRoomService
 
     private async Task<RoomMovieDto?> GetCurrentCandidateAsync(Guid roomId)
     {
-        // Get most recent WheelSpun action
+        // Get most recent WheelSpun action - use AsNoTracking to avoid stale cached data
         var lastSpin = await _context.RoomActions
+            .AsNoTracking()
             .Where(a => a.RoomId == roomId && a.ActionType == "WheelSpun")
             .OrderByDescending(a => a.OccurredAt)
             .FirstOrDefaultAsync();
