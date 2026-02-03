@@ -508,6 +508,7 @@ public class RoomService : IRoomService
         var notificationSvc = _notificationService;
         var logger = _logger;
         var serviceProvider = _serviceProvider;
+        var spinParticipantId = participantId; // Capture for callback
         
         _logger.LogInformation("About to register callback - notificationSvc null: {NotifNull}, logger null: {LoggerNull}, serviceProvider null: {SpNull}", 
             notificationSvc == null, logger == null, serviceProvider == null);
@@ -539,34 +540,21 @@ public class RoomService : IRoomService
                         return;
                     }
                     
-                    // Update the WheelSpun action with the actual movie ID - using separate scope to ensure persistence
-                    Guid updatedActionId = Guid.Empty;
+                    // Log the WheelSpun action now that we know the final result
                     using (var scope = serviceProvider.CreateScope())
                     {
                         var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-                        var spinAction = await context.RoomActions
-                            .Where(a => a.RoomId == roomId && a.ActionType == "WheelSpun")
-                            .OrderByDescending(a => a.OccurredAt)
-                            .FirstOrDefaultAsync();
-                        
-                        if (spinAction != null)
+                        var action = new RoomAction
                         {
-                            updatedActionId = spinAction.ActionId;
-                            
-                            // Update metadata with actual movie ID
-                            spinAction.Metadata = JsonSerializer.Serialize(new { MovieId = actualMovieId });
-                            spinAction.TargetMovieId = actualMovieId;
-                            
-                            // Mark ONLY the changed properties as modified to avoid overwriting other fields
-                            context.Entry(spinAction).Property(x => x.Metadata).IsModified = true;
-                            context.Entry(spinAction).Property(x => x.TargetMovieId).IsModified = true;
-                            
-                            await context.SaveChangesAsync();
-                            
-                            // Detach the entity to prevent EF Core from tracking stale state
-                            context.Entry(spinAction).State = EntityState.Detached;
-                        }
-                        // Scope disposes here, ensuring SaveChanges is committed
+                            RoomId = roomId,
+                            InitiatedBy = spinParticipantId,
+                            ActionType = "WheelSpun",
+                            OccurredAt = DateTime.UtcNow,
+                            Metadata = JsonSerializer.Serialize(new { MovieId = actualMovieId }),
+                            TargetMovieId = actualMovieId
+                        };
+                        context.RoomActions.Add(action);
+                        await context.SaveChangesAsync();
                     }
                     
                     // Get updated room state and broadcast
@@ -587,10 +575,8 @@ public class RoomService : IRoomService
             "Starting spin animation for room {RoomId}: {CurrentPos:F2} → {TargetPos:F2} (movie index {MovieIndex})",
             roomId, currentPos, targetPosition, targetIndex);
 
-        // Don't set candidate yet - wait for animation to complete
+        // Don't log WheelSpun action yet - wait for animation to complete and log in callback with final result
         await _context.SaveChangesAsync();
-        // Create action with target movie for immediate display - callback will update with actual landed movie
-        await LogActionAsync(roomId, "WheelSpun", participantId, new { MovieId = selectedMovieId });
 
         // Return current state (without candidate)
         return await GetRoomStateAsync(roomId);
