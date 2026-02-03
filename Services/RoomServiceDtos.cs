@@ -9,6 +9,9 @@ public class RoomState
     public string ListName { get; set; } = string.Empty;
     public List<RoomParticipantDto> Participants { get; set; } = new();
     public RoomMovieDto? CurrentCandidate { get; set; }
+    public bool IsCandidateVetoed { get; set; }
+    public string? VetoedByDisplayName { get; set; }
+    public Guid? VetoedByParticipantId { get; set; }
     public bool IsWinner { get; set; }
     public bool IsCountdownActive { get; set; }
     public DateTime? CountdownEndsAt { get; set; }

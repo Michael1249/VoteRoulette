@@ -188,7 +188,14 @@
                     <div class="details-info">
                         <div class="details-header">
                             <h2 class="details-title">@roomState.CurrentCandidate.Title</h2>
-                            <span class="candidate-status">CANDIDATE</span>
+                            @if (roomState.IsCandidateVetoed)
+                            {
+                                <span class="candidate-status vetoed">@roomState.VetoedByDisplayName VETOED</span>
+                            }
+                            else
+                            {
+                                <span class="candidate-status">CANDIDATE</span>
+                            }
                         </div>
                         
                         @if (!string.IsNullOrEmpty(roomState.CurrentCandidate.Tagline))
@@ -305,8 +312,11 @@
     @if (roomState != null && participantId != Guid.Empty)
     {
         var isMaster = roomState.Participants.FirstOrDefault(p => p.ParticipantId == participantId)?.IsMaster ?? false;
+        var currentParticipant = roomState.Participants.FirstOrDefault(p => p.ParticipantId == participantId);
+        var canVeto = roomState.CurrentCandidate != null && !roomState.IsCandidateVetoed && currentParticipant != null && currentParticipant.VetoPointsRemaining > 0;
+        var canReset = isMaster && roomState.IsCandidateVetoed;
         
-        <button class="btn-veto">VETO</button>
+        <button class="btn-veto" @onclick="HandleVetoClick" disabled="@(!canVeto)">VETO</button>
         
         @if (isMaster)
         {
@@ -314,7 +324,7 @@
                 @(localIsSpinning ? "CANCEL" : "SPIN")
             </button>
             <button class="btn-start">START VOTE</button>
-            <button class="btn-reset">RESET</button>
+            <button class="btn-reset" @onclick="HandleResetClick" disabled="@(!canReset)">RESET</button>
         }
     }
     else
@@ -564,6 +574,62 @@
             errorMessage = $"Spin failed: {ex.Message}";
             // Reset button on error
             localIsSpinning = false;
+        }
+    }
+    
+    /// <summary>
+    /// Handle VETO button click - casts veto on current candidate.
+    /// Concurrent protection handled by backend.
+    /// </summary>
+    private async Task HandleVetoClick()
+    {
+        try
+        {
+            if (roomState?.CurrentCandidate == null)
+            {
+                Console.WriteLine($"[VotingRoom] Cannot veto: no candidate");
+                return;
+            }
+            
+            if (roomState.IsCandidateVetoed)
+            {
+                Console.WriteLine($"[VotingRoom] Cannot veto: already vetoed");
+                return;
+            }
+            
+            Console.WriteLine($"[VotingRoom] Casting veto on {roomState.CurrentCandidate.Title}");
+            await RoomService.CastVetoAsync(roomId, participantId);
+            // State update will come via notification callback
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[VotingRoom] Error casting veto: {ex.Message}");
+            errorMessage = $"Veto failed: {ex.Message}";
+        }
+    }
+    
+    /// <summary>
+    /// Handle RESET button click - clears vetoed status and refunds veto point.
+    /// Master only.
+    /// </summary>
+    private async Task HandleResetClick()
+    {
+        try
+        {
+            if (!roomState?.IsCandidateVetoed ?? true)
+            {
+                Console.WriteLine($"[VotingRoom] Cannot reset: candidate not vetoed");
+                return;
+            }
+            
+            Console.WriteLine($"[VotingRoom] Resetting vote results");
+            await RoomService.ResetVoteResultsAsync(roomId, participantId);
+            // State update will come via notification callback
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[VotingRoom] Error resetting: {ex.Message}");
+            errorMessage = $"Reset failed: {ex.Message}";
         }
     }
 

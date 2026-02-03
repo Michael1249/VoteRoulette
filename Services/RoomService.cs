@@ -63,6 +63,23 @@ public class RoomService : IRoomService
         var isWinner = await GetIsWinnerAsync(roomId);
         var countdown = await GetCountdownStateAsync(roomId);
         
+        // Get active veto for current candidate
+        bool isCandidateVetoed = false;
+        string? vetoedByDisplayName = null;
+        Guid? vetoedByParticipantId = null;
+        
+        if (currentCandidate != null)
+        {
+            var activeVeto = activeVetos.FirstOrDefault(v => v.MovieId == currentCandidate.MovieId);
+            if (activeVeto != null)
+            {
+                isCandidateVetoed = true;
+                vetoedByParticipantId = activeVeto.ParticipantId;
+                var vetoer = room.Participants.FirstOrDefault(p => p.ParticipantId == activeVeto.ParticipantId);
+                vetoedByDisplayName = vetoer?.DisplayName;
+            }
+        }
+        
         // Load all movies from the list for roulette display
         // CRITICAL: Order by AddedAt to ensure deterministic order across all clients
         var availableMovies = await _context.MovieListItems
@@ -101,6 +118,9 @@ public class RoomService : IRoomService
                     IsConnected = _connectionService?.IsParticipantConnected(p.ParticipantId) ?? false
                 }).ToList(),
             CurrentCandidate = currentCandidate,
+            IsCandidateVetoed = isCandidateVetoed,
+            VetoedByDisplayName = vetoedByDisplayName,
+            VetoedByParticipantId = vetoedByParticipantId,
             IsWinner = isWinner,
             IsCountdownActive = countdown.IsActive,
             CountdownEndsAt = countdown.EndsAt,
@@ -140,6 +160,9 @@ public class RoomService : IRoomService
 
     public async Task<RoomState> JoinRoomAsync(Guid roomId, string displayName, string? userId, string connectionId)
     {
+        // Clear tracked entities to prevent stale data from being saved
+        _context.ChangeTracker.Clear();
+        
         var room = await _context.VotingRooms
             .Include(r => r.Participants)
             .FirstOrDefaultAsync(r => r.RoomId == roomId);
@@ -323,6 +346,9 @@ public class RoomService : IRoomService
 
     public async Task<RoomState> LeaveRoomAsync(Guid roomId, Guid participantId, string connectionId)
     {
+        // Clear tracked entities to prevent stale data from being saved
+        _context.ChangeTracker.Clear();
+        
         // Remove this connection from the connection service
         _connectionService?.RemoveConnection(connectionId);
         
@@ -640,6 +666,9 @@ public class RoomService : IRoomService
 
     public async Task<RoomState> CastVetoAsync(Guid roomId, Guid participantId)
     {
+        // Clear tracked entities to force fresh read from database
+        _context.ChangeTracker.Clear();
+        
         var participant = await _context.RoomParticipants
             .FirstOrDefaultAsync(p => p.ParticipantId == participantId);
 
@@ -652,6 +681,16 @@ public class RoomService : IRoomService
 
         if (participant.VetoPointsRemaining <= 0)
             throw new InvalidOperationException("Cannot cast veto: no veto points remaining");
+
+        // CONCURRENT VETO PROTECTION: Check if this candidate is already vetoed
+        var existingVeto = await _context.CastedVetos
+            .Where(v => v.RoomId == roomId && v.MovieId == currentCandidate.MovieId && v.IsActive)
+            .FirstOrDefaultAsync();
+        
+        if (existingVeto != null)
+        {
+            throw new InvalidOperationException("Cannot cast veto: candidate is already vetoed");
+        }
 
         var countdown = await GetCountdownStateAsync(roomId);
         var isPreemptive = !countdown.IsActive;
@@ -676,7 +715,16 @@ public class RoomService : IRoomService
         await _context.SaveChangesAsync();
 
         await LogActionAsync(roomId, "VetoCast", participantId, new { MovieId = currentCandidate.MovieId, IsPreemptive = isPreemptive });
-        return await GetRoomStateAsync(roomId);
+        
+        var roomState = await GetRoomStateAsync(roomId);
+        
+        // Notify all subscribers of the updated room state
+        if (_notificationService != null)
+        {
+            await _notificationService.NotifyRoomStateChangedAsync(roomId, roomState);
+        }
+        
+        return roomState;
     }
 
     public async Task<RoomState> ResetVoteResultsAsync(Guid roomId, Guid participantId)
@@ -686,6 +734,9 @@ public class RoomService : IRoomService
         // Clear winner flag
         await SetCurrentCandidateAsync(roomId, (await GetCurrentCandidateAsync(roomId))?.MovieId, isWinner: false);
 
+        // Clear tracked entities to force fresh read from database
+        _context.ChangeTracker.Clear();
+        
         // Get active vetoes for refund
         var activeVetoes = await _context.CastedVetos
             .Where(v => v.RoomId == roomId && v.IsActive)
@@ -698,8 +749,9 @@ public class RoomService : IRoomService
             veto.IsActive = false;
             veto.RefundedAt = DateTime.UtcNow;
 
-            // Refund point (up to max)
-            var vetoParticipant = await _context.RoomParticipants.FindAsync(veto.ParticipantId);
+            // Refund point (up to max) - reload participant from database to get fresh state
+            var vetoParticipant = await _context.RoomParticipants
+                .FirstOrDefaultAsync(p => p.ParticipantId == veto.ParticipantId);
             if (vetoParticipant != null)
             {
                 var oldPoints = vetoParticipant.VetoPointsRemaining;
@@ -717,7 +769,15 @@ public class RoomService : IRoomService
         await _context.SaveChangesAsync();
         await LogActionAsync(roomId, "VoteResultsReset", participantId, new { Refunds = refundDetails });
 
-        return await GetRoomStateAsync(roomId);
+        var roomState = await GetRoomStateAsync(roomId);
+        
+        // Notify all subscribers of the updated room state
+        if (_notificationService != null)
+        {
+            await _notificationService.NotifyRoomStateChangedAsync(roomId, roomState);
+        }
+        
+        return roomState;
     }
 
     public async Task<RoomState> ResetRoomAsync(Guid roomId, Guid participantId)
