@@ -62,6 +62,10 @@ public class RoomMovieDto
     public string? PosterPath { get; set; }
     public string? Genres { get; set; }
     public int? Runtime { get; set; }
+    public string? Tagline { get; set; }
+    public string? Overview { get; set; }
+    public decimal? VoteAverage { get; set; }
+    public string? ImdbId { get; set; }
 }
 
 /// <summary>

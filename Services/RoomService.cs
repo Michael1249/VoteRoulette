@@ -76,7 +76,11 @@ public class RoomService : IRoomService
                 ReleaseYear = item.Movie.ReleaseYear,
                 PosterPath = item.Movie.PreviewImageUrl,
                 Genres = item.Movie.Genres,
-                Runtime = item.Movie.Runtime
+                Runtime = item.Movie.Runtime,
+                Tagline = item.Movie.Tagline,
+                Overview = item.Movie.Description,
+                VoteAverage = item.Movie.VoteAverage.HasValue ? (decimal?)item.Movie.VoteAverage.Value : null,
+                ImdbId = item.Movie.ImdbId
             })
             .ToListAsync();
 
@@ -919,7 +923,11 @@ public class RoomService : IRoomService
                             ReleaseYear = movie.ReleaseYear ?? 0,
                             PosterPath = movie.PreviewImageUrl,
                             Genres = movie.Genres,
-                            Runtime = movie.Runtime
+                            Runtime = movie.Runtime,
+                            Tagline = movie.Tagline,
+                            Overview = movie.Description,
+                            VoteAverage = movie.VoteAverage.HasValue ? (decimal?)movie.VoteAverage.Value : null,
+                            ImdbId = movie.ImdbId
                         };
                     }
                 }

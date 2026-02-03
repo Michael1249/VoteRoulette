@@ -610,14 +610,75 @@ h1:focus {
 }
 
 .room-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 15px 20px;
-    background: rgba(255, 255, 255, 0.1);
-    backdrop-filter: blur(10px);
-    border-radius: 12px;
     margin-bottom: 20px;
+}
+
+.room-header .header-with-back {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.room-header .btn-back {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 60px;
+    height: 60px;
+    background: transparent;
+    border: none;
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 2.5rem;
+    text-decoration: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    line-height: 1;
+    z-index: 10;
+}
+
+.room-header .btn-back:hover {
+    color: rgba(255, 255, 255, 1);
+    transform: translateY(-50%) scale(1.15);
+    text-shadow: 0 4px 12px rgba(0, 0, 0, 0.7);
+}
+
+.room-header .header-content {
+    text-align: center;
+    flex: 1;
+}
+
+.room-header .header-content h1 {
+    margin: 0;
+    font-size: 2rem;
+    font-weight: 700;
+    color: white;
+}
+
+.btn-room-link {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 12px 20px;
+    background: rgba(255, 255, 255, 0.2);
+    color: white;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 1rem;
+    transition: all 0.3s ease;
+    white-space: nowrap;
+}
+
+.btn-room-link:hover {
+    background: rgba(255, 255, 255, 0.3);
+    transform: translateY(-50%) translateY(-2px);
 }
 
 .header-left h1 {
@@ -629,34 +690,6 @@ h1:focus {
 .room-code {
     color: rgba(255, 255, 255, 0.7);
     font-size: 0.9rem;
-}
-
-.countdown-timer {
-    color: #ffd700;
-    font-size: 5rem;
-    font-weight: 900;
-    text-shadow: 0 0 20px rgba(255, 215, 0, 0.8);
-    animation: countdown-pulse 1s ease-in-out infinite;
-}
-
-@keyframes countdown-pulse {
-    0%, 100% { transform: scale(1); }
-    50% { transform: scale(1.1); }
-}
-
-.btn-copy-link {
-    padding: 10px 20px;
-    background: rgba(255, 255, 255, 0.2);
-    color: white;
-    border: 1px solid rgba(255, 255, 255, 0.3);
-    border-radius: 8px;
-    cursor: pointer;
-    transition: all 0.3s ease;
-}
-
-.btn-copy-link:hover {
-    background: rgba(255, 255, 255, 0.3);
-    transform: translateY(-2px);
 }
 
 /* Roulette Section */
@@ -950,43 +983,44 @@ h1:focus {
 /* Movie Details Section */
 .movie-details-section {
     flex: 0 0 auto;
-    margin-bottom: 30px;
-    min-height: 400px; /* Increased from 320px */
+    margin-bottom: 20px;
+    min-height: 435px;
 }
 
 .details-container {
     display: flex;
-    gap: 35px; /* Increased from 30px */
+    gap: 20px;
     background: rgba(255, 255, 255, 0.08);
     border-radius: 16px;
-    padding: 35px; /* Increased from 30px */
+    padding: 20px;
     border: 1px solid rgba(255, 255, 255, 0.15);
-    min-height: 400px; /* Increased from 320px */
+    height: 435px;
+    align-items: flex-start;
 }
 
 .details-poster {
-    flex: 0 0 240px; /* Increased from 200px */
-    width: 240px;
-    height: 360px; /* Increased from 300px */
-    border-radius: 12px;
-    overflow: hidden;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    flex: 0 0 auto;
+    height: 100%;
+    display: flex;
+    align-items: flex-start;
 }
 
 .details-poster img {
-    width: 100%;
     height: 100%;
-    object-fit: cover;
+    width: auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
 }
 
 .details-poster .poster-placeholder {
-    width: 100%;
     height: 100%;
+    aspect-ratio: 2/3;
+    background: linear-gradient(135deg, rgba(80, 80, 120, 0.6) 0%, rgba(60, 60, 100, 0.6) 100%);
+    border-radius: 12px;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 4rem;
-    background: rgba(0, 0, 0, 0.5);
+    font-size: 3.5rem;
     color: rgba(255, 255, 255, 0.3);
 }
 
@@ -994,6 +1028,37 @@ h1:focus {
     flex: 1;
     display: flex;
     flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    height: 100%;
+    padding-right: 8px;
+    padding-top: 2px;
+}
+
+/* Scrollbar styling for candidate details */
+.details-info::-webkit-scrollbar {
+    width: 8px;
+}
+
+.details-info::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 4px;
+}
+
+.details-info::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.2);
+    border-radius: 4px;
+}
+
+.details-info::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.3);
+}
+
+.details-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
     gap: 15px;
 }
 
@@ -1003,45 +1068,129 @@ h1:focus {
     font-weight: 700;
     margin: 0;
     line-height: 1.2;
+    flex: 1;
 }
 
-.details-year {
-    color: rgba(255, 255, 255, 0.7);
-    font-size: 1.1rem;
-    margin-top: -5px;
+.candidate-status {
+    flex-shrink: 0;
+    padding: 6px 14px;
+    background: transparent;
+    border: none;
+    border-bottom: 3px solid rgba(255, 255, 255, 0.8);
+    border-radius: 0;
+    color: white;
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.candidate-status.elected {
+    border-bottom-color: rgba(34, 197, 94, 0.8);
+    color: #4ade80;
+}
+
+.candidate-status.vetoed {
+    border-bottom-color: rgba(239, 68, 68, 0.8);
+    color: #f87171;
+}
+
+.candidate-tagline {
+    font-size: 1.15rem;
+    font-style: italic;
+    color: rgba(255, 255, 255, 0.8);
+    margin: 0;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .details-meta {
     display: flex;
-    gap: 20px;
     flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
 }
 
-.meta-item {
-    color: rgba(255, 255, 255, 0.8);
-    font-size: 0.95rem;
+.meta-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     padding: 6px 12px;
     background: rgba(255, 255, 255, 0.1);
     border-radius: 6px;
-}
-
-.details-description {
-    color: rgba(255, 255, 255, 0.9);
     font-size: 1rem;
-    line-height: 1.6;
-    max-height: 120px;
-    overflow-y: auto;
+    color: rgba(255, 255, 255, 0.9);
+    white-space: nowrap;
 }
 
-.details-description p {
+.meta-badge.rating {
+    background: linear-gradient(135deg, rgba(255, 215, 0, 0.2) 0%, rgba(255, 165, 0, 0.2) 100%);
+    color: #ffd700;
+    font-weight: 600;
+}
+
+.meta-separator {
+    color: rgba(255, 255, 255, 0.4);
+    font-size: 1rem;
+    margin: 0 4px;
+}
+
+.genre-badge-inline {
+    padding: 4px 10px;
+    background: linear-gradient(135deg, rgba(102, 126, 234, 0.3) 0%, rgba(118, 75, 162, 0.3) 100%);
+    border: 1px solid rgba(102, 126, 234, 0.4);
+    border-radius: 12px;
+    font-size: 0.9rem;
+    color: rgba(255, 255, 255, 0.9);
+}
+
+.candidate-overview h3 {
+    margin: 0 0 8px 0;
+    font-size: 1.1rem;
+    color: white;
+    font-weight: 600;
+}
+
+.candidate-overview p {
     margin: 0;
+    font-size: 1.05rem;
+    line-height: 1.6;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.candidate-external-links {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.imdb-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 16px;
+    background: rgba(245, 197, 24, 0.15);
+    border: 1px solid rgba(245, 197, 24, 0.3);
+    border-radius: 8px;
+    color: #f5c518;
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 0.95rem;
+    transition: all 0.3s ease;
+}
+
+.imdb-link:hover {
+    background: rgba(245, 197, 24, 0.25);
+    border-color: rgba(245, 197, 24, 0.5);
+    transform: translateY(-2px);
 }
 
 .details-placeholder {
     display: flex;
     align-items: center;
     justify-content: center;
-    min-height: 400px; /* Increased from 320px */
+    min-height: 280px;
     background: rgba(255, 255, 255, 0.05);
     border-radius: 16px;
     border: 2px dashed rgba(255, 255, 255, 0.2);
@@ -1082,6 +1231,7 @@ h1:focus {
     transition: all 0.3s ease;
     text-transform: uppercase;
     letter-spacing: 1px;
+    min-width: 160px;
 }
 
 .btn-veto {
@@ -1219,7 +1369,16 @@ h1:focus {
     
     .details-container {
         flex-direction: column;
-        align-items: center;
+    }
+    
+    .details-poster {
+        flex: 0 0 auto;
+        max-width: 300px;
+        margin: 0 auto;
+    }
+
+    .details-info {
+        padding-right: 0;
     }
     
     .details-title {

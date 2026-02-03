@@ -119,25 +119,14 @@
 <div class="voting-room-container">
     <!-- Room Header -->
     <div class="room-header">
-        <div class="header-left">
-            <h1>🎬 @(roomState?.ListName ?? "Movie Night Room")</h1>
-        </div>
-        <div class="header-center">
-            @* Timer only visible during countdown *@
-            @if (false) @* TODO: Show only when countdown active *@
-            {
-                <span class="countdown-timer">5</span>
-            }
-        </div>
-        <div class="header-right">
-            @if (!string.IsNullOrEmpty(_roomCode))
-            {
-                <button class="btn-copy-link" @onclick="CopyRoomLink">🔗 @_roomCode</button>
-            }
-            else
-            {
-                <button class="btn-copy-link">🔗 Loading...</button>
-            }
+        <div class="header-with-back">
+            <a href="/room/create" class="btn-back">⮜</a>
+            <div class="header-content">
+                <h1>🎬 @(roomState?.ListName ?? "Movie Night Room")</h1>
+            </div>
+            <button class="btn-room-link" @onclick="CopyRoomLink">
+                🔗 Room Link
+            </button>
         </div>
     </div>
 
@@ -197,18 +186,55 @@
                         }
                     </div>
                     <div class="details-info">
-                        <h2 class="details-title">@roomState.CurrentCandidate.Title</h2>
-                        @if (roomState.CurrentCandidate.ReleaseYear.HasValue)
+                        <div class="details-header">
+                            <h2 class="details-title">@roomState.CurrentCandidate.Title</h2>
+                            <span class="candidate-status">CANDIDATE</span>
+                        </div>
+                        
+                        @if (!string.IsNullOrEmpty(roomState.CurrentCandidate.Tagline))
                         {
-                            <div class="details-year">@roomState.CurrentCandidate.ReleaseYear</div>
+                            <p class="candidate-tagline">@roomState.CurrentCandidate.Tagline</p>
                         }
+
                         <div class="details-meta">
-                            <span class="meta-item">Runtime: @(roomState.CurrentCandidate.Runtime ?? 0) min</span>
+                            @if (roomState.CurrentCandidate.ReleaseYear.HasValue)
+                            {
+                                <span class="meta-badge">@roomState.CurrentCandidate.ReleaseYear</span>
+                            }
+                            @if (roomState.CurrentCandidate.Runtime.HasValue)
+                            {
+                                <span class="meta-badge">@roomState.CurrentCandidate.Runtime min</span>
+                            }
+                            @if (roomState.CurrentCandidate.VoteAverage.HasValue)
+                            {
+                                <span class="meta-badge rating">⭐ @roomState.CurrentCandidate.VoteAverage.Value.ToString("F1")</span>
+                            }
                             @if (!string.IsNullOrEmpty(roomState.CurrentCandidate.Genres))
                             {
-                                <span class="meta-item">@roomState.CurrentCandidate.Genres</span>
+                                <span class="meta-separator">|</span>
+                                @foreach (var genre in roomState.CurrentCandidate.Genres.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                                {
+                                    <span class="genre-badge-inline">@genre.Trim()</span>
+                                }
                             }
                         </div>
+
+                        @if (!string.IsNullOrEmpty(roomState.CurrentCandidate.Overview))
+                        {
+                            <div class="candidate-overview">
+                                <h3>Overview</h3>
+                                <p>@roomState.CurrentCandidate.Overview</p>
+                            </div>
+                        }
+
+                        @if (!string.IsNullOrEmpty(roomState.CurrentCandidate.ImdbId))
+                        {
+                            <div class="candidate-external-links">
+                                <a href="https://www.imdb.com/title/@roomState.CurrentCandidate.ImdbId" target="_blank" rel="noopener noreferrer" class="imdb-link">
+                                    🔗 View on IMDB
+                                </a>
+                            </div>
+                        }
                     </div>
                 </div>
             }
@@ -285,9 +311,9 @@
         @if (isMaster)
         {
             <button class="btn-spin" @onclick="HandleSpinClick">
-                @(localIsSpinning ? "⏹️ CANCEL" : "⚡ SPIN")
+                @(localIsSpinning ? "CANCEL" : "SPIN")
             </button>
-            <button class="btn-start">START (30s)</button>
+            <button class="btn-start">START VOTE</button>
             <button class="btn-reset">RESET</button>
         }
     }
