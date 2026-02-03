@@ -36,6 +36,10 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
         public bool HasRandomJumped { get; set; } // Did random jump yet
         public Guid? SelectedMovieId { get; set; } // Movie selected for current spin
         public Func<int, Task>? OnSpinCompleteCallback { get; set; } // Callback when spin completes (passes landed position)
+        
+        // Countdown state tracking
+        public int? CountdownSecondsRemaining { get; set; } // Last displayed second
+        public Func<Task>? OnCountdownCompleteCallback { get; set; } // Callback for auto-selection
     }
     
     public RouletteAnimationService(
@@ -135,6 +139,13 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
         // Cap delta to prevent huge jumps if timer is delayed
         dt = Math.Min(dt, 0.1);
         
+        // UPDATE COUNTDOWN STATE FIRST (if active)
+        if (anim.State.Countdown != null)
+        {
+            UpdateCountdownState(anim, now, dt);
+        }
+        
+        // THEN UPDATE ROULETTE STATE
         switch (anim.State.Type)
         {
             case AnimationType.Idle:
@@ -361,6 +372,210 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
                 _logger.LogError(ex, "Error broadcasting animation state for room {RoomId}", roomId);
             }
         });
+    }
+    
+    public void StartCountdown(Guid roomId, Func<Task>? onComplete = null)
+    {
+        if (!_animations.TryGetValue(roomId, out var anim))
+        {
+            _logger.LogWarning("Cannot start countdown - no animation for room {RoomId}", roomId);
+            return;
+        }
+        
+        // Don't start if already active
+        if (anim.State.Countdown != null)
+        {
+            _logger.LogWarning("Countdown already active for room {RoomId}", roomId);
+            return;
+        }
+        
+        // Force idle state - cancel any active spin
+        if (anim.State.Type != AnimationType.Idle)
+        {
+            anim.State.Type = AnimationType.Idle;
+            anim.State.Speed = 0.3;
+            anim.State.TargetPosition = null;
+            anim.BlurStartTime = null;
+            anim.HasRandomJumped = false;
+            _logger.LogInformation("Forced to Idle state for countdown in room {RoomId}", roomId);
+        }
+        
+        // Initialize countdown state
+        anim.State.Countdown = new CountdownState
+        {
+            Phase = CountdownPhase.TransitionIn,
+            RouletteOpacity = 1.0, // Will animate to 0.3
+            PhaseStartedAt = DateTime.UtcNow,
+            Flags = new CountdownFlags()
+        };
+        anim.CountdownSecondsRemaining = null;
+        anim.OnCountdownCompleteCallback = onComplete;
+        
+        _logger.LogInformation("Started countdown for room {RoomId}", roomId);
+    }
+    
+    public void CancelCountdown(Guid roomId)
+    {
+        if (!_animations.TryGetValue(roomId, out var anim) || anim.State.Countdown == null)
+            return;
+        
+        // Allow cancel during ANY phase except Conclusion/TransitionOut (already done)
+        if (anim.State.Countdown.Phase != CountdownPhase.Conclusion &&
+            anim.State.Countdown.Phase != CountdownPhase.TransitionOut &&
+            anim.State.Countdown.Phase != CountdownPhase.Idle)
+        {
+            anim.State.Countdown.Flags.IsCanceled = true;
+            TransitionToConclusion(anim.State.Countdown, DateTime.UtcNow, "COUNTDOWN CANCELED", "warning");
+            _logger.LogInformation("Countdown canceled during {Phase} for room {RoomId}", anim.State.Countdown.Phase, roomId);
+        }
+    }
+    
+    public void VetoCountdown(Guid roomId, string vetoerName)
+    {
+        if (!_animations.TryGetValue(roomId, out var anim) || anim.State.Countdown == null)
+            return;
+        
+        // Allow veto during ANY phase except Conclusion/TransitionOut (already done)
+        if (anim.State.Countdown.Phase != CountdownPhase.Conclusion &&
+            anim.State.Countdown.Phase != CountdownPhase.TransitionOut &&
+            anim.State.Countdown.Phase != CountdownPhase.Idle)
+        {
+            anim.State.Countdown.Flags.IsVetoed = true;
+            anim.State.Countdown.Flags.VetoerName = vetoerName;
+            TransitionToConclusion(anim.State.Countdown, DateTime.UtcNow, $"{vetoerName} VETOED!", "error");
+            _logger.LogInformation("Countdown vetoed by {Name} during {Phase} for room {RoomId}", vetoerName, anim.State.Countdown.Phase, roomId);
+        }
+    }
+    
+    /// <summary>
+    /// Update countdown state machine based on elapsed time in current phase.
+    /// </summary>
+    private void UpdateCountdownState(RoomAnimation anim, DateTime now, double dt)
+    {
+        var countdown = anim.State.Countdown!;
+        var elapsed = (now - countdown.PhaseStartedAt).TotalSeconds;
+        
+        switch (countdown.Phase)
+        {
+            case CountdownPhase.TransitionIn:
+                // Animate opacity 1.0 → 0.3 over 0.75 seconds
+                var progress = Math.Min(elapsed / 0.75, 1.0);
+                countdown.RouletteOpacity = 1.0 - (progress * 0.7); // 1.0 → 0.3
+                
+                if (elapsed >= 0.75)
+                {
+                    countdown.Phase = CountdownPhase.InitialAnnouncement;
+                    countdown.Message = "TIME TO VOTE!";
+                    countdown.MessageType = "info";
+                    countdown.RouletteOpacity = 0.3; // Ensure final value
+                    countdown.PhaseStartedAt = now;
+                }
+                break;
+                
+            case CountdownPhase.InitialAnnouncement:
+                if (elapsed >= 3.0)
+                {
+                    countdown.Phase = CountdownPhase.Running;
+                    countdown.SecondsRemaining = 5;
+                    countdown.Message = null;
+                    countdown.PhaseStartedAt = now;
+                    anim.CountdownSecondsRemaining = 5;
+                }
+                break;
+                
+            case CountdownPhase.Running:
+                // Update countdown every 1 second
+                var currentSecond = 5 - (int)elapsed;
+                if (currentSecond < 0) currentSecond = 0;
+                
+                if (currentSecond != anim.CountdownSecondsRemaining)
+                {
+                    anim.CountdownSecondsRemaining = currentSecond;
+                    countdown.SecondsRemaining = currentSecond;
+                }
+                
+                if (elapsed >= 5.0)
+                {
+                    // Countdown complete - determine conclusion message
+                    string message;
+                    string messageType;
+                    bool shouldAutoSelect = false;
+                    
+                    if (countdown.Flags.IsVetoed)
+                    {
+                        message = $"{countdown.Flags.VetoerName} VETOED!";
+                        messageType = "error";
+                    }
+                    else if (countdown.Flags.IsCanceled)
+                    {
+                        message = "COUNTDOWN CANCELED";
+                        messageType = "warning";
+                    }
+                    else
+                    {
+                        message = "VOTE CONCLUDED!";
+                        messageType = "success";
+                        shouldAutoSelect = true;
+                    }
+                    
+                    TransitionToConclusion(countdown, now, message, messageType);
+                    
+                    // Fire winner callback immediately when entering conclusion
+                    if (shouldAutoSelect && anim.OnCountdownCompleteCallback != null)
+                    {
+                        var callback = anim.OnCountdownCompleteCallback;
+                        anim.OnCountdownCompleteCallback = null; // Clear to prevent double-firing
+                        
+                        _ = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                await callback();
+                                _logger.LogInformation("Countdown completed - winner marked");
+                            }
+                            catch (Exception ex)
+                            {
+                                _logger.LogError(ex, "Error in countdown complete callback");
+                            }
+                        });
+                    }
+                }
+                break;
+                
+            case CountdownPhase.Conclusion:
+                if (elapsed >= 3.0)
+                {
+                    countdown.Phase = CountdownPhase.TransitionOut;
+                    countdown.Message = null;
+                    countdown.PhaseStartedAt = now;
+                }
+                break;
+                
+            case CountdownPhase.TransitionOut:
+                // Animate opacity 0.3 → 1.0 over 0.75 seconds
+                var progress2 = Math.Min(elapsed / 0.75, 1.0);
+                countdown.RouletteOpacity = 0.3 + (progress2 * 0.7); // 0.3 → 1.0
+                
+                if (elapsed >= 0.75)
+                {
+                    // Clear countdown state
+                    countdown.RouletteOpacity = 1.0; // Ensure final value
+                    anim.State.Countdown = null;
+                }
+                break;
+        }
+    }
+    
+    /// <summary>
+    /// Transition countdown to conclusion phase with specified message.
+    /// </summary>
+    private void TransitionToConclusion(CountdownState countdown, DateTime now, string message, string messageType)
+    {
+        countdown.Phase = CountdownPhase.Conclusion;
+        countdown.Message = message;
+        countdown.MessageType = messageType;
+        countdown.SecondsRemaining = null;
+        countdown.PhaseStartedAt = now;
     }
     
     public void Dispose()

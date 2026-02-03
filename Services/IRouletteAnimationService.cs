@@ -34,4 +34,24 @@ public interface IRouletteAnimationService
     /// <param name="selectedMovieId">Movie that was selected (revealed when animation completes)</param>
     /// <param name="onComplete">Callback triggered when animation reaches SpinPaused (movie revealed)</param>
     void StartSpinAnimation(Guid roomId, double targetPosition, int durationMs, Guid? selectedMovieId = null, Func<int, Task>? onComplete = null);
+    
+    /// <summary>
+    /// Start countdown sequence for a room (called by master when starting countdown).
+    /// Countdown cannot be stopped mid-flight, only flagged for different conclusion.
+    /// </summary>
+    void StartCountdown(Guid roomId, Func<Task>? onComplete = null);
+    
+    /// <summary>
+    /// Flag countdown as canceled (doesn't stop countdown, only changes conclusion message).
+    /// Has no effect if countdown is in Conclusion or TransitionOut phases.
+    /// </summary>
+    void CancelCountdown(Guid roomId);
+    
+    /// <summary>
+    /// Flag countdown as vetoed (doesn't stop countdown, only changes conclusion message).
+    /// Has no effect if countdown is in Conclusion or TransitionOut phases.
+    /// </summary>
+    /// <param name="roomId">Room ID</param>
+    /// <param name="vetoerName">Display name of user who vetoed</param>
+    void VetoCountdown(Guid roomId, string vetoerName);
 }

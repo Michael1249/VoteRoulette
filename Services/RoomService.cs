@@ -63,6 +63,11 @@ public class RoomService : IRoomService
         var isWinner = await GetIsWinnerAsync(roomId);
         var countdown = await GetCountdownStateAsync(roomId);
         
+        // Check animation service for real-time countdown state (overrides database check)
+        var animationState = _animationService?.GetAnimationState(roomId);
+        var isCountdownActive = animationState?.Countdown != null && animationState.Countdown.Phase != CountdownPhase.Idle;
+        var countdownEndsAt = isCountdownActive ? countdown.EndsAt : null;
+        
         // Get active veto for current candidate
         bool isCandidateVetoed = false;
         string? vetoedByDisplayName = null;
@@ -122,8 +127,8 @@ public class RoomService : IRoomService
             VetoedByDisplayName = vetoedByDisplayName,
             VetoedByParticipantId = vetoedByParticipantId,
             IsWinner = isWinner,
-            IsCountdownActive = countdown.IsActive,
-            CountdownEndsAt = countdown.EndsAt,
+            IsCountdownActive = isCountdownActive,
+            CountdownEndsAt = countdownEndsAt,
             CountdownDurationSeconds = DefaultCountdownDuration,
             DefaultVetoPoints = DefaultVetoPoints,
             AvailableMovies = availableMovies,
@@ -352,6 +357,17 @@ public class RoomService : IRoomService
         // Remove this connection from the connection service
         _connectionService?.RemoveConnection(connectionId);
         
+        // CRITICAL: Check if participant has already reconnected (race condition during rapid F5)
+        // If they've reconnected, abort leave - this is just a transient disconnect
+        var hasReconnected = _connectionService?.IsParticipantConnected(participantId) ?? false;
+        if (hasReconnected)
+        {
+            _logger.LogInformation(
+                "Participant {ParticipantId} reconnected before leave completed - aborting leave operation for connection {ConnectionId}",
+                participantId, connectionId);
+            return await GetRoomStateAsync(roomId);
+        }
+        
         // Check if room still exists first (auto-created rooms might be deleted, edge case)
         var roomExists = await _context.VotingRooms.AnyAsync(r => r.RoomId == roomId);
         if (!roomExists)
@@ -472,6 +488,11 @@ public class RoomService : IRoomService
     {
         await ValidateMasterAsync(roomId, participantId);
 
+        // Block spin during countdown
+        var animState = _animationService?.GetAnimationState(roomId);
+        if (animState?.Countdown != null && animState.Countdown.Phase != CountdownPhase.Idle)
+            throw new InvalidOperationException("Cannot spin during countdown");
+
         var room = await _context.VotingRooms
             .Include(r => r.List)
                 .ThenInclude(l => l.MovieListItems)
@@ -570,6 +591,16 @@ public class RoomService : IRoomService
                     using (var scope = serviceProvider.CreateScope())
                     {
                         var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                        
+                        // Deactivate any active vetoes for the previous candidate (new spin = fresh start)
+                        var activeVetoes = await context.CastedVetos
+                            .Where(v => v.RoomId == roomId && v.IsActive)
+                            .ToListAsync();
+                        foreach (var veto in activeVetoes)
+                        {
+                            veto.IsActive = false;
+                        }
+                        
                         var action = new RoomAction
                         {
                             RoomId = roomId,
@@ -583,11 +614,13 @@ public class RoomService : IRoomService
                         await context.SaveChangesAsync();
                     }
                     
-                    // Get updated room state and broadcast
+                    // Get updated room state and broadcast using ORIGINAL notification service
+                    // CRITICAL: notificationSvc is already the original instance, so this is safe
                     using (var broadcastScope = serviceProvider.CreateScope())
                     {
                         var roomService = broadcastScope.ServiceProvider.GetRequiredService<IRoomService>();
                         var updatedState = await roomService.GetRoomStateAsync(roomId);
+                        // Use original notificationSvc instance (preserves connection tracking)
                         await notificationSvc.NotifyRoomStateChangedAsync(roomId, updatedState);
                     }
                 }
@@ -612,8 +645,13 @@ public class RoomService : IRoomService
     {
         await ValidateMasterAsync(roomId, participantId);
 
+        // Block spin cancel during countdown
+        var animState = _animationService?.GetAnimationState(roomId);
+        if (animState?.Countdown != null && animState.Countdown.Phase != CountdownPhase.Idle)
+            throw new InvalidOperationException("Cannot cancel spin during countdown");
+
         // Return animation to idle state (only affects animation, not candidate)
-        var currentState = _animationService?.GetAnimationState(roomId);
+        var currentState = animState;
         if (currentState != null)
         {
             _animationService?.StartIdleAnimation(roomId, currentState.Position);
@@ -633,9 +671,16 @@ public class RoomService : IRoomService
         if (currentCandidate == null)
             throw new InvalidOperationException("Cannot start countdown: no candidate selected");
 
-        var countdown = await GetCountdownStateAsync(roomId);
-        if (countdown.IsActive)
+        // Check if countdown already active (via AnimationService)
+        var currentState = _animationService?.GetAnimationState(roomId);
+        if (currentState?.Countdown != null)
             throw new InvalidOperationException("Cannot start countdown: countdown already active");
+        
+        // Check if wheel is actively spinning (SpinPaused is OK - wheel stopped showing candidate)
+        if (currentState?.Type == AnimationType.SpinAccelerating || 
+            currentState?.Type == AnimationType.SpinBlur || 
+            currentState?.Type == AnimationType.SpinDecelerating)
+            throw new InvalidOperationException("Cannot start countdown: wheel is spinning");
 
         // Check for active vetoes
         var activeVetoCount = await _context.CastedVetos
@@ -645,22 +690,109 @@ public class RoomService : IRoomService
         if (activeVetoCount > 0)
             throw new InvalidOperationException("Cannot start countdown: active vetoes must be cleared first");
 
-        var endsAt = DateTime.UtcNow.AddSeconds(durationSeconds);
-        await SetCountdownStateAsync(roomId, true, endsAt);
-        await _context.SaveChangesAsync();
-
-        await LogActionAsync(roomId, "CountdownStarted", participantId, new { DurationSeconds = durationSeconds, EndsAt = endsAt });
+        // Start countdown via AnimationService with callback to log completion and broadcast
+        // CRITICAL: Capture original service instances to avoid scoped service connection tracking bugs
+        var serviceProvider = _serviceProvider;
+        var logger = _logger;
+        var notificationService = _notificationService; // Use original instance, not scoped
+        
+        _animationService?.StartCountdown(roomId, async () =>
+        {
+            try
+            {
+                logger?.LogInformation("Countdown completed for room {RoomId} - logging completion action", roomId);
+                
+                // Log action to database
+                using (var scope = serviceProvider.CreateScope())
+                {
+                    var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                    
+                    // Get current candidate
+                    var candidateAction = await context.RoomActions
+                        .Where(a => a.RoomId == roomId && a.ActionType == "WheelSpun")
+                        .OrderByDescending(a => a.OccurredAt)
+                        .FirstOrDefaultAsync();
+                    
+                    if (candidateAction?.TargetMovieId != null)
+                    {
+                        // Get movie title for metadata
+                        var movie = await context.Movies
+                            .Where(m => m.MovieId == candidateAction.TargetMovieId)
+                            .Select(m => m.Title)
+                            .FirstOrDefaultAsync();
+                        
+                        // Log completion action (winner state derived from this)
+                        var action = new RoomAction
+                        {
+                            RoomId = roomId,
+                            ActionType = "CountdownCompleted",
+                            OccurredAt = DateTime.UtcNow,
+                            TargetMovieId = candidateAction.TargetMovieId,
+                            Metadata = System.Text.Json.JsonSerializer.Serialize(new
+                            {
+                                MovieId = candidateAction.TargetMovieId,
+                                MovieTitle = movie,
+                                IsWinner = true,
+                                ActiveVetoes = 0
+                            })
+                        };
+                        context.RoomActions.Add(action);
+                        await context.SaveChangesAsync();
+                        
+                        logger?.LogInformation("Countdown completed - candidate {MovieId} logged as winner in room {RoomId}", candidateAction.TargetMovieId, roomId);
+                    }
+                }
+                
+                // Broadcast updated state using ORIGINAL service instance (preserves connection tracking)
+                using (var broadcastScope = serviceProvider.CreateScope())
+                {
+                    var context = broadcastScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                    context.ChangeTracker.Clear(); // Force fresh read from database
+                    
+                    var roomService = broadcastScope.ServiceProvider.GetRequiredService<IRoomService>();
+                    var updatedState = await roomService.GetRoomStateAsync(roomId);
+                    
+                    logger?.LogInformation("Countdown broadcast state - Participants: {Count}, Master: {Master}", 
+                        updatedState.Participants.Count, 
+                        updatedState.Participants.FirstOrDefault(p => p.IsMaster)?.DisplayName ?? "NONE");
+                    
+                    // Use original notification service, NOT scoped one
+                    if (notificationService != null)
+                    {
+                        await notificationService.NotifyRoomStateChangedAsync(roomId, updatedState);
+                        logger?.LogInformation("Broadcasted countdown completion for room {RoomId}", roomId);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger?.LogError(ex, "Error in countdown completion callback for room {RoomId}", roomId);
+            }
+        });
+        
+        // Log action
+        await LogActionAsync(roomId, "CountdownStarted", participantId);
+        
         return await GetRoomStateAsync(roomId);
     }
 
     public async Task<RoomState> CancelCountdownAsync(Guid roomId, Guid participantId)
     {
         await ValidateMasterAsync(roomId, participantId);
+        
+        // Check if wheel is actively spinning (SpinPaused is OK)
+        var currentState = _animationService?.GetAnimationState(roomId);
+        if (currentState?.Type == AnimationType.SpinAccelerating || 
+            currentState?.Type == AnimationType.SpinBlur || 
+            currentState?.Type == AnimationType.SpinDecelerating)
+            throw new InvalidOperationException("Cannot cancel countdown: wheel is spinning");
 
-        await SetCountdownStateAsync(roomId, false, null);
-        await _context.SaveChangesAsync();
-
+        // Cancel countdown via AnimationService (sets flag, doesn't stop)
+        _animationService?.CancelCountdown(roomId);
+        
+        // Log action
         await LogActionAsync(roomId, "CountdownCancelled", participantId);
+        
         return await GetRoomStateAsync(roomId);
     }
 
@@ -949,15 +1081,6 @@ public class RoomService : IRoomService
         if (lastSpin == null || string.IsNullOrEmpty(lastSpin.Metadata))
             return null;
 
-        // Check if it was cancelled
-        var lastCancel = await _context.RoomActions
-            .Where(a => a.RoomId == roomId && a.ActionType == "SpinCancelled")
-            .OrderByDescending(a => a.OccurredAt)
-            .FirstOrDefaultAsync();
-
-        if (lastCancel != null && lastCancel.OccurredAt > lastSpin.OccurredAt)
-            return null;
-
         // Check if room was reset
         var lastReset = await _context.RoomActions
             .Where(a => a.RoomId == roomId && (a.ActionType == "RoomReset"))
@@ -1021,22 +1144,29 @@ public class RoomService : IRoomService
             .FirstOrDefaultAsync();
 
         if (lastComplete == null || string.IsNullOrEmpty(lastComplete.Metadata))
+        {
             return false;
-
-        // Check if reset happened after
+        }
+        
+        // Check if there was a reset OR new spin after the countdown completion
         var lastReset = await _context.RoomActions
-            .Where(a => a.RoomId == roomId && (a.ActionType == "VoteResultsReset" || a.ActionType == "RoomReset"))
+            .Where(a => a.RoomId == roomId && (a.ActionType == "VoteResultsReset" || a.ActionType == "RoomReset" || a.ActionType == "WheelSpun"))
             .OrderByDescending(a => a.OccurredAt)
             .FirstOrDefaultAsync();
 
         if (lastReset != null && lastReset.OccurredAt > lastComplete.OccurredAt)
+        {
+            // Winner state cleared by reset or new candidate selection
             return false;
+        }
 
         try
         {
             using var doc = JsonDocument.Parse(lastComplete.Metadata);
             if (doc.RootElement.TryGetProperty("IsWinner", out var isWinnerElement))
             {
+                _logger.LogInformation("GetIsWinnerAsync: Found IsWinner property with kind: {Kind}", isWinnerElement.ValueKind);
+                
                 if (isWinnerElement.ValueKind == JsonValueKind.True)
                     return true;
                 if (isWinnerElement.ValueKind == JsonValueKind.False)
@@ -1047,9 +1177,15 @@ public class RoomService : IRoomService
                 if (bool.TryParse(strValue, out var parsedBool))
                     return parsedBool;
             }
+            else
+            {
+                _logger.LogWarning("GetIsWinnerAsync: IsWinner property not found in metadata. Available properties: {Properties}", 
+                    string.Join(", ", doc.RootElement.EnumerateObject().Select(p => p.Name)));
+            }
         }
-        catch
+        catch (Exception ex)
         {
+            _logger.LogError(ex, "GetIsWinnerAsync: Error parsing metadata");
             return false;
         }
 

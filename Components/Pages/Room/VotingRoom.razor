@@ -166,6 +166,8 @@
                     
                     <!-- Bottom pointer pointing up -->
                     <div class="roulette-pointer-bottom">▲</div>
+                    
+                    <!-- Countdown Overlay - Rendered by JavaScript -->
                 </div>
             }
         </div>
@@ -191,6 +193,10 @@
                             @if (roomState.IsCandidateVetoed)
                             {
                                 <span class="candidate-status vetoed">@roomState.VetoedByDisplayName VETOED</span>
+                            }
+                            else if (roomState.IsWinner)
+                            {
+                                <span class="candidate-status winner">WINNER</span>
                             }
                             else
                             {
@@ -313,17 +319,42 @@
     {
         var isMaster = roomState.Participants.FirstOrDefault(p => p.ParticipantId == participantId)?.IsMaster ?? false;
         var currentParticipant = roomState.Participants.FirstOrDefault(p => p.ParticipantId == participantId);
-        var canVeto = roomState.CurrentCandidate != null && !roomState.IsCandidateVetoed && currentParticipant != null && currentParticipant.VetoPointsRemaining > 0;
-        var canReset = isMaster && roomState.IsCandidateVetoed;
+        
+        // All button logic based on ROOM STATE only (not animation state)
+        var hasCandidate = roomState.CurrentCandidate != null;
+        var isVetoed = roomState.IsCandidateVetoed;
+        var isWinner = roomState.IsWinner;
+        
+        // Get countdown phase from animation state
+        var countdownPhase = animationState?.Countdown?.Phase ?? CountdownPhase.Idle;
+        var isCountdownActive = countdownPhase != CountdownPhase.Idle;
+        
+        // Sync localCountdownActive with animation state for VOTE button text
+        // Reset when countdown is canceled OR when it completes
+        if (localCountdownActive && countdownPhase == CountdownPhase.Idle)
+        {
+            localCountdownActive = false;
+        }
+        
+        // Button availability - mutually exclusive: can only spin OR vote when idle
+        // VETO: Available when there's a candidate and user has veto points (even during countdown to interrupt it)
+        var canVeto = hasCandidate && !isVetoed && !isWinner && currentParticipant != null && currentParticipant.VetoPointsRemaining > 0;
+        // SPIN: Disabled during countdown (must wait for countdown to finish)
+        var canSpin = isMaster && !localCountdownActive;
+        // VOTE: Disabled during spin (must wait for spin to finish), always available during countdown to cancel
+        var canVote = isMaster && hasCandidate && !isVetoed && !isWinner && !localIsSpinning;
+        var canReset = isMaster && (isVetoed || isWinner);
         
         <button class="btn-veto" @onclick="HandleVetoClick" disabled="@(!canVeto)">VETO</button>
         
         @if (isMaster)
         {
-            <button class="btn-spin" @onclick="HandleSpinClick">
+            <button class="btn-spin" @onclick="HandleSpinClick" disabled="@(!canSpin)">
                 @(localIsSpinning ? "CANCEL" : "SPIN")
             </button>
-            <button class="btn-start">START VOTE</button>
+            <button class="btn-vote" @onclick="HandleCountdownClick" disabled="@(!canVote)">
+                @(localCountdownActive ? "CANCEL" : "VOTE")
+            </button>
             <button class="btn-reset" @onclick="HandleResetClick" disabled="@(!canReset)">RESET</button>
         }
     }
@@ -363,6 +394,7 @@
     
     // UI-independent button state (responsive to clicks, not backend state)
     private bool localIsSpinning = false;
+    private bool localCountdownActive = false; // True from when user clicks VOTE until countdown fully completes
 
     protected override async Task OnInitializedAsync()
     {
@@ -436,14 +468,26 @@
             _notificationCallback = async (newState) =>
             {
                 var previousCandidate = roomState?.CurrentCandidate;
+                var previousMaster = roomState?.Participants.FirstOrDefault(p => p.ParticipantId == participantId)?.IsMaster;
+                
                 roomState = newState;
+                
+                var newMaster = roomState?.Participants.FirstOrDefault(p => p.ParticipantId == participantId)?.IsMaster;
                 
                 // Reset button when new candidate is selected (spin completed)
                 if (roomState.CurrentCandidate != null && 
                     (previousCandidate == null || previousCandidate.MovieId != roomState.CurrentCandidate.MovieId))
                 {
                     localIsSpinning = false;
-                    Console.WriteLine($"[VotingRoom] New candidate detected - button reset to SPIN");
+                }
+                
+                // Reset countdown flag when winner is selected or vetoed
+                if (roomState.IsWinner || roomState.IsCandidateVetoed)
+                {
+                    if (localCountdownActive)
+                    {
+                        localCountdownActive = false;
+                    }
                 }
                 
                 // Update displayed actions with new data
@@ -557,14 +601,12 @@
             {
                 // User wants to cancel - toggle UI immediately
                 localIsSpinning = false;
-                Console.WriteLine($"[VotingRoom] UI: CANCEL clicked - button now shows SPIN");
                 await RoomService.CancelSpinAsync(roomId, participantId);
             }
             else
             {
                 // User wants to spin - toggle UI immediately
                 localIsSpinning = true;
-                Console.WriteLine($"[VotingRoom] UI: SPIN clicked - button now shows CANCEL");
                 await RoomService.SpinWheelAsync(roomId, participantId);
             }
         }
@@ -587,17 +629,25 @@
         {
             if (roomState?.CurrentCandidate == null)
             {
-                Console.WriteLine($"[VotingRoom] Cannot veto: no candidate");
                 return;
             }
             
             if (roomState.IsCandidateVetoed)
             {
-                Console.WriteLine($"[VotingRoom] Cannot veto: already vetoed");
                 return;
             }
             
-            Console.WriteLine($"[VotingRoom] Casting veto on {roomState.CurrentCandidate.Title}");
+            // Check if countdown is active - if so, flag it as vetoed
+            var isCountdownActive = animationState?.Countdown != null && animationState.Countdown.Phase != CountdownPhase.Idle;
+            if (isCountdownActive)
+            {
+                var myParticipant = roomState.Participants.FirstOrDefault(p => p.ParticipantId == participantId);
+                if (myParticipant != null)
+                {
+                    AnimationService.VetoCountdown(roomId, myParticipant.DisplayName);
+                }
+            }
+            
             await RoomService.CastVetoAsync(roomId, participantId);
             // State update will come via notification callback
         }
@@ -616,13 +666,11 @@
     {
         try
         {
-            if (!roomState?.IsCandidateVetoed ?? true)
+            if (!(roomState?.IsCandidateVetoed ?? false) && !(roomState?.IsWinner ?? false))
             {
-                Console.WriteLine($"[VotingRoom] Cannot reset: candidate not vetoed");
                 return;
             }
             
-            Console.WriteLine($"[VotingRoom] Resetting vote results");
             await RoomService.ResetVoteResultsAsync(roomId, participantId);
             // State update will come via notification callback
         }
@@ -630,6 +678,40 @@
         {
             Console.WriteLine($"[VotingRoom] Error resetting: {ex.Message}");
             errorMessage = $"Reset failed: {ex.Message}";
+        }
+    }
+    
+    /// <summary>
+    /// Handle COUNTDOWN button click - starts countdown or flags as canceled.
+    /// Optimistic UI: button text changes immediately on click.
+    /// Master only.
+    /// </summary>
+    private async Task HandleCountdownClick()
+    {
+        try
+        {
+            if (localCountdownActive)
+            {
+                // User wants to cancel - reset UI immediately and disable button
+                localCountdownActive = false;
+                Console.WriteLine($"[VotingRoom] UI: CANCEL clicked - resetting to VOTE text");
+                await RoomService.CancelCountdownAsync(roomId, participantId);
+                // Button will stay disabled while isCountdownActive == true (during announcement/transition)
+            }
+            else
+            {
+                // User wants to start countdown - toggle UI immediately
+                localCountdownActive = true;
+                Console.WriteLine($"[VotingRoom] UI: VOTE clicked - button now shows CANCEL");
+                await RoomService.StartCountdownAsync(roomId, participantId, 12); // Duration doesn't matter, state machine controls timing
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[VotingRoom] Error with countdown: {ex.Message}");
+            errorMessage = $"Countdown failed: {ex.Message}";
+            // Reset button on error
+            localCountdownActive = false;
         }
     }
 
@@ -890,19 +972,31 @@
             _ = JS.InvokeVoidAsync("initializeRoulette", movies, initialState);
             
             // Subscribe to animation state updates
-            _animationCallback = async (newState) =>
+            // DO NOT MODIFY THIS CALLBACK - IT WORKS CORRECTLY
+            // Only updates animationState and sends to JavaScript
+            // StateHasChanged is called from room state notifications, not here
+            _animationCallback = (newState) =>
             {
                 animationState = newState;
                 
-                // Send to JavaScript for rendering (fire-and-forget)
+                // Send everything to JavaScript for rendering (fire-and-forget)
                 _ = JS.InvokeVoidAsync("updateAnimationState", new
                 {
                     position = newState.Position,
                     type = newState.Type.ToString(),
-                    speed = newState.Speed
+                    speed = newState.Speed,
+                    countdown = newState.Countdown != null ? new
+                    {
+                        phase = newState.Countdown.Phase.ToString(),
+                        secondsRemaining = newState.Countdown.SecondsRemaining,
+                        message = newState.Countdown.Message,
+                        messageType = newState.Countdown.MessageType,
+                        rouletteOpacity = newState.Countdown.RouletteOpacity,
+                        buttonsDisabled = newState.Countdown.ButtonsDisabled
+                    } : null
                 });
                 
-                // No need to re-render - button uses local state
+                return Task.CompletedTask;
             };
             NotificationService.SubscribeToAnimation(roomId, _animationCallback);
         }

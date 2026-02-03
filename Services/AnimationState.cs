@@ -35,6 +35,11 @@ public class AnimationState
     /// Used for client-side interpolation if updates are delayed.
     /// </summary>
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    
+    /// <summary>
+    /// Countdown state (null when no countdown active).
+    /// </summary>
+    public CountdownState? Countdown { get; set; }
 }
 
 /// <summary>
@@ -76,4 +81,109 @@ public enum AnimationType
     /// No movement (for debugging/testing).
     /// </summary>
     Paused
+}
+
+/// <summary>
+/// State of countdown feature.
+/// </summary>
+public class CountdownState
+{
+    /// <summary>
+    /// Current phase of countdown.
+    /// </summary>
+    public CountdownPhase Phase { get; set; } = CountdownPhase.Idle;
+    
+    /// <summary>
+    /// Remaining seconds for countdown phase (5, 4, 3, 2, 1).
+    /// Null when not in Running phase.
+    /// </summary>
+    public int? SecondsRemaining { get; set; }
+    
+    /// <summary>
+    /// Message to display (announcements, conclusion).
+    /// </summary>
+    public string? Message { get; set; }
+    
+    /// <summary>
+    /// Message style: "info", "success", "warning", "error".
+    /// </summary>
+    public string MessageType { get; set; } = "info";
+    
+    /// <summary>
+    /// Roulette opacity (1.0 = normal, 0.3 = dimmed during countdown).
+    /// </summary>
+    public double RouletteOpacity { get; set; } = 1.0;
+    
+    /// <summary>
+    /// Whether all buttons should be disabled.
+    /// True during conclusion and transition out.
+    /// </summary>
+    public bool ButtonsDisabled { get; set; } = false;
+    
+    /// <summary>
+    /// When current phase started (for timing calculations).
+    /// </summary>
+    public DateTime PhaseStartedAt { get; set; } = DateTime.UtcNow;
+    
+    /// <summary>
+    /// Flags set during countdown (don't stop countdown, just change conclusion).
+    /// </summary>
+    public CountdownFlags Flags { get; set; } = new();
+}
+
+/// <summary>
+/// Phases of countdown sequence.
+/// </summary>
+public enum CountdownPhase
+{
+    /// <summary>
+    /// No countdown active.
+    /// </summary>
+    Idle,
+    
+    /// <summary>
+    /// Fading roulette to semi-transparent (0.75 sec).
+    /// </summary>
+    TransitionIn,
+    
+    /// <summary>
+    /// "TIME TO VOTE!" announcement (3 sec).
+    /// </summary>
+    InitialAnnouncement,
+    
+    /// <summary>
+    /// Numbers 5,4,3,2,1 displayed (5 sec).
+    /// </summary>
+    Running,
+    
+    /// <summary>
+    /// Final message: selected/canceled/vetoed (3 sec).
+    /// </summary>
+    Conclusion,
+    
+    /// <summary>
+    /// Fading roulette back to normal (0.75 sec).
+    /// </summary>
+    TransitionOut
+}
+
+/// <summary>
+/// Flags indicating countdown interruptions.
+/// </summary>
+public class CountdownFlags
+{
+    /// <summary>
+    /// User clicked cancel during countdown.
+    /// </summary>
+    public bool IsCanceled { get; set; } = false;
+    
+    /// <summary>
+    /// Veto was cast during countdown.
+    /// </summary>
+    public bool IsVetoed { get; set; } = false;
+    
+    /// <summary>
+    /// Name of user who vetoed (for conclusion message).
+    /// </summary>
+    public string? VetoerName { get; set; }
 }

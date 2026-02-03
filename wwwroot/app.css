@@ -837,6 +837,77 @@ h1:focus {
     color: rgba(255, 255, 255, 0.5);
 }
 
+/* Countdown Overlay */
+.countdown-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 10;
+}
+
+.countdown-timer {
+    font-size: 180px;
+    font-weight: 900;
+    color: #fff;
+    text-shadow: 
+        0 0 20px rgba(255, 255, 255, 0.8),
+        0 0 40px rgba(255, 255, 255, 0.6),
+        0 4px 8px rgba(0, 0, 0, 0.8);
+    animation: countdown-pulse 1s ease-in-out;
+    line-height: 1;
+}
+
+@keyframes countdown-pulse {
+    0% { transform: scale(0.8); opacity: 0; }
+    50% { transform: scale(1.1); }
+    100% { transform: scale(1.0); opacity: 1; }
+}
+
+.countdown-announcement {
+    font-size: 48px;
+    font-weight: 700;
+    padding: 30px 60px;
+    border-radius: 16px;
+    text-align: center;
+    animation: announcement-fade-in 0.3s ease-out;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+}
+
+@keyframes announcement-fade-in {
+    from { opacity: 0; transform: translateY(-20px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.announcement-info {
+    background: rgba(59, 130, 246, 0.95);
+    color: white;
+    box-shadow: 0 8px 32px rgba(59, 130, 246, 0.4);
+}
+
+.announcement-success {
+    background: rgba(34, 197, 94, 0.95);
+    color: white;
+    box-shadow: 0 8px 32px rgba(34, 197, 94, 0.4);
+}
+
+.announcement-warning {
+    background: rgba(251, 146, 60, 0.95);
+    color: white;
+    box-shadow: 0 8px 32px rgba(251, 146, 60, 0.4);
+}
+
+.announcement-error {
+    background: rgba(239, 68, 68, 0.95);
+    color: white;
+    box-shadow: 0 8px 32px rgba(239, 68, 68, 0.4);
+}
+
 /* Parliament Section */
 .parliament-section {
     flex: 1;
@@ -1098,6 +1169,18 @@ h1:focus {
     border: 2px solid #ef4444;
 }
 
+.candidate-status.winner {
+    background: rgba(34, 197, 94, 0.2);
+    color: white;
+    border: 2px solid #22c55e;
+    animation: winner-pulse 2s ease-in-out infinite;
+}
+
+@keyframes winner-pulse {
+    0%, 100% { box-shadow: 0 0 10px rgba(34, 197, 94, 0.5); }
+    50% { box-shadow: 0 0 20px rgba(34, 197, 94, 0.8); }
+}
+
 .candidate-tagline {
     font-size: 1.15rem;
     font-style: italic;
@@ -1263,10 +1346,17 @@ h1:focus {
     border-color: #22c55e;
 }
 
-.btn-spin:hover {
+.btn-spin:hover:not(:disabled) {
     background: rgba(34, 197, 94, 1);
     transform: translateY(-2px);
     box-shadow: 0 6px 20px rgba(34, 197, 94, 0.6);
+}
+
+.btn-spin:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+    background: rgba(34, 197, 94, 0.3);
+    box-shadow: none;
 }
 
 .btn-start {
@@ -1279,6 +1369,30 @@ h1:focus {
     background: rgba(59, 130, 246, 1);
     transform: translateY(-2px);
     box-shadow: 0 6px 20px rgba(59, 130, 246, 0.6);
+}
+
+.btn-vote {
+    background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+    color: white;
+    border: 2px solid rgba(59, 130, 246, 0.8);
+    padding: 16px 32px;
+    border-radius: 8px;
+    font-size: 20px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.btn-vote:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgba(59, 130, 246, 0.5);
+}
+
+.btn-vote:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
 }
 
 .btn-reset {

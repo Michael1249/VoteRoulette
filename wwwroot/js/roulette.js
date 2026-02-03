@@ -68,6 +68,15 @@ window.updateAnimationState = function(newState) {
     // Always keep the latest state
     pendingState = newState;
     
+    // Update countdown display immediately (not tied to animation frame)
+    if (newState.countdown) {
+        updateCountdownDisplay(newState.countdown);
+        updateRouletteOpacity(newState.countdown.rouletteOpacity);
+    } else {
+        hideCountdownDisplay();
+        updateRouletteOpacity(1.0);
+    }
+    
     // If already rendering, skip this update (will use latest state next frame)
     if (isRendering) return;
     
@@ -178,6 +187,7 @@ window.cleanupRoulette = function() {
     movieCount = 0;
     visibleCardCount = 0;
     moviesCache = [];
+    hideCountdownDisplay();
 };
 
 /**
@@ -192,3 +202,66 @@ window.getRouletteState = function() {
     };
 };
 
+/**
+ * Update countdown overlay display.
+ */
+function updateCountdownDisplay(countdown) {
+    let overlay = document.querySelector('.countdown-overlay');
+    
+    // Create overlay if it doesn't exist
+    if (!overlay) {
+        const container = document.getElementById('rouletteContainer');
+        if (!container) return;
+        
+        overlay = document.createElement('div');
+        overlay.className = 'countdown-overlay';
+        container.appendChild(overlay);
+    }
+    
+    // Show/hide based on phase
+    if (countdown.phase === 'Idle') {
+        overlay.style.display = 'none';
+        return;
+    }
+    
+    overlay.style.display = 'flex';
+    
+    // Determine what content should be shown
+    let newContent = '';
+    if (countdown.phase === 'Running' && countdown.secondsRemaining != null) {
+        newContent = `<div class="countdown-timer">${countdown.secondsRemaining}</div>`;
+    } else if (countdown.message) {
+        newContent = `<div class="countdown-announcement announcement-${countdown.messageType}">${countdown.message}</div>`;
+    }
+    
+    // Only update innerHTML if content changed (prevents flickering)
+    if (overlay.innerHTML !== newContent) {
+        overlay.innerHTML = newContent;
+    }
+}
+
+/**
+ * Hide countdown overlay.
+ */
+function hideCountdownDisplay() {
+    const overlay = document.querySelector('.countdown-overlay');
+    if (overlay) {
+        overlay.style.display = 'none';
+    }
+}
+
+/**
+ * Update roulette container opacity (only affects roulette-strip, not overlay).
+ */
+function updateRouletteOpacity(opacity) {
+    const strip = document.getElementById('rouletteStrip');
+    if (strip) {
+        strip.style.opacity = opacity;
+    }
+    
+    // Also update pointers
+    const pointerTop = document.querySelector('.roulette-pointer-top');
+    const pointerBottom = document.querySelector('.roulette-pointer-bottom');
+    if (pointerTop) pointerTop.style.opacity = opacity;
+    if (pointerBottom) pointerBottom.style.opacity = opacity;
+}
