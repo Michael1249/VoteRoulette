@@ -13,6 +13,7 @@ public class RoomService : IRoomService
     private readonly IRoomConnectionService? _connectionService;
     private readonly IRoomNotificationService? _notificationService;
     private readonly IRouletteAnimationService? _animationService;
+    private readonly IServiceProvider _serviceProvider;
     private const int DefaultVetoPoints = 3;
     private const int DefaultCountdownDuration = 30; // seconds
     
@@ -21,13 +22,15 @@ public class RoomService : IRoomService
 
     public RoomService(
         ApplicationDbContext context, 
-        ILogger<RoomService> logger, 
+        ILogger<RoomService> logger,
+        IServiceProvider serviceProvider,
         IRoomConnectionService? connectionService = null,
         IRoomNotificationService? notificationService = null,
         IRouletteAnimationService? animationService = null)
     {
         _context = context;
         _logger = logger;
+        _serviceProvider = serviceProvider;
         _connectionService = connectionService;
         _notificationService = notificationService;
         _animationService = animationService;
@@ -461,6 +464,10 @@ public class RoomService : IRoomService
         {
             veto.IsActive = false;
         }
+        
+        // Clear previous candidate when starting new spin (but don't broadcast yet)
+        // Candidate will be set by animation completion callback
+        await SetCurrentCandidateAsync(roomId, null, isWinner: false);
 
         // Select random movie
         var random = new Random();
@@ -493,18 +500,80 @@ public class RoomService : IRoomService
         }
         
         // Start spin animation (3.8 seconds to target)
-        _animationService?.StartSpinAnimation(roomId, targetPosition, durationMs: 3800);
+        // Capture services and provider in local variables to avoid closure issues
+        var notificationSvc = _notificationService;
+        var logger = _logger;
+        var serviceProvider = _serviceProvider;
+        
+        _logger.LogInformation("About to register callback - notificationSvc null: {NotifNull}, logger null: {LoggerNull}, serviceProvider null: {SpNull}", 
+            notificationSvc == null, logger == null, serviceProvider == null);
+        
+        _animationService?.StartSpinAnimation(
+            roomId, 
+            targetPosition, 
+            durationMs: 3800,
+            selectedMovieId: selectedMovieId,
+            onComplete: async (landedPosition) =>
+            {
+                try
+                {
+                    logger?.LogInformation("Spin complete callback started for room {RoomId}, landed at position {Position}", roomId, landedPosition);
+                    
+                    // Check for null services
+                    if (notificationSvc == null)
+                    {
+                        logger?.LogError("NotificationService is null in spin complete callback for room {RoomId}", roomId);
+                        return;
+                    }
+                    
+                    if (serviceProvider == null)
+                    {
+                        logger?.LogError("ServiceProvider is null in spin complete callback for room {RoomId}", roomId);
+                        return;
+                    }
+                    
+                    // Calculate which movie the animation actually landed on
+                    var normalizedPosition = landedPosition % orderedMovies.Count;
+                    var actualMovieId = orderedMovies[normalizedPosition];
+                    
+                    // Update the WheelSpun action with the ACTUAL landed movie (in case it differs from target due to rounding)
+                    using var scope = serviceProvider.CreateScope();
+                    var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                    var spinAction = await context.RoomActions
+                        .Where(a => a.RoomId == roomId && a.ActionType == "WheelSpun")
+                        .OrderByDescending(a => a.OccurredAt)
+                        .FirstOrDefaultAsync();
+                    
+                    if (spinAction != null)
+                    {
+                        // Update metadata with actual landed movie
+                        spinAction.Metadata = JsonSerializer.Serialize(new { MovieId = actualMovieId });
+                        spinAction.TargetMovieId = actualMovieId;
+                        await context.SaveChangesAsync();
+                    }
+                    
+                    // Get updated room state and broadcast
+                    var roomService = scope.ServiceProvider.GetRequiredService<IRoomService>();
+                    var updatedState = await roomService.GetRoomStateAsync(roomId);
+                    await notificationSvc.NotifyRoomStateChangedAsync(roomId, updatedState);
+                    
+                    logger?.LogInformation("Revealed candidate movie {MovieId} at position {Position} for room {RoomId}", actualMovieId, landedPosition, roomId);
+                }
+                catch (Exception ex)
+                {
+                    logger?.LogError(ex, "Exception in spin complete callback for room {RoomId}, position {Position}", roomId, landedPosition);
+                }
+            });
         
         _logger.LogInformation(
             "Starting spin animation for room {RoomId}: {CurrentPos:F2} → {TargetPos:F2} (movie index {MovieIndex})",
             roomId, currentPos, targetPosition, targetIndex);
 
-        // Store selection in room metadata (we'll use RoomAction for this)
-        await SetCurrentCandidateAsync(roomId, selectedMovieId, isWinner: false);
-
+        // Don't set candidate yet - wait for animation to complete
         await _context.SaveChangesAsync();
         await LogActionAsync(roomId, "WheelSpun", participantId, new { MovieId = selectedMovieId });
 
+        // Return current state (without candidate)
         return await GetRoomStateAsync(roomId);
     }
 
@@ -512,18 +581,16 @@ public class RoomService : IRoomService
     {
         await ValidateMasterAsync(roomId, participantId);
 
-        // Return animation to idle state
+        // Return animation to idle state (only affects animation, not candidate)
         var currentState = _animationService?.GetAnimationState(roomId);
         if (currentState != null)
         {
             _animationService?.StartIdleAnimation(roomId, currentState.Position);
         }
 
-        // Clear current candidate
-        await SetCurrentCandidateAsync(roomId, null, isWinner: false);
-        await _context.SaveChangesAsync();
-
         await LogActionAsync(roomId, "SpinCancelled", participantId);
+        
+        // No need to broadcast - animation state already broadcasts, candidate stays as is
         return await GetRoomStateAsync(roomId);
     }
 

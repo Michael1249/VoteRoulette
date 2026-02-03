@@ -31,5 +31,7 @@ public interface IRouletteAnimationService
     /// <param name="roomId">Room to animate</param>
     /// <param name="targetPosition">Target position (used for final centering)</param>
     /// <param name="durationMs">Not used - animation timing controlled by state machine</param>
-    void StartSpinAnimation(Guid roomId, double targetPosition, int durationMs);
+    /// <param name="selectedMovieId">Movie that was selected (revealed when animation completes)</param>
+    /// <param name="onComplete">Callback triggered when animation reaches SpinPaused (movie revealed)</param>
+    void StartSpinAnimation(Guid roomId, double targetPosition, int durationMs, Guid? selectedMovieId = null, Func<int, Task>? onComplete = null);
 }

@@ -6,6 +6,7 @@ using MoviePickerApp.Data;
 using MoviePickerApp.Models;
 using MoviePickerApp.Services;
 using Microsoft.Extensions.Logging;
+using Moq;
 
 namespace MoviePickerApp.Tests.Components;
 
@@ -25,7 +26,8 @@ public class UserMenuRoomContextTests
         var logger = new LoggerFactory().CreateLogger<RoomService>();
         var connectionService = new RoomConnectionService();
         var notificationService = new RoomNotificationService();
-        var service = new RoomService(context, logger, connectionService, notificationService);
+        var mockServiceProvider = new Mock<IServiceProvider>();
+        var service = new RoomService(context, logger, mockServiceProvider.Object, connectionService, notificationService);
 
         return (context, service);
     }
@@ -206,3 +208,4 @@ public class UserMenuRoomContextTests
         Assert.Null(currentParticipantId);
     }
 }
+

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using MoviePickerApp.Data;
 using MoviePickerApp.Models;
 using MoviePickerApp.Services;
@@ -21,7 +22,8 @@ public class RoomServiceTests : IDisposable
             .Options;
 
         _context = new ApplicationDbContext(options);
-        _roomService = new RoomService(_context, NullLogger<RoomService>.Instance);
+        var mockServiceProvider = new Mock<IServiceProvider>();
+        _roomService = new RoomService(_context, NullLogger<RoomService>.Instance, mockServiceProvider.Object);
     }
 
     public void Dispose()
@@ -1614,7 +1616,8 @@ public class RoomServiceTests : IDisposable
         mockConnectionService.Setup(x => x.IsParticipantConnected(participant3Id)).Returns(true);
 
         // Create RoomService with mocked connection service
-        var roomServiceWithConnection = new RoomService(_context, NullLogger<RoomService>.Instance, mockConnectionService.Object);
+        var mockServiceProvider = new Mock<IServiceProvider>();
+        var roomServiceWithConnection = new RoomService(_context, NullLogger<RoomService>.Instance, mockServiceProvider.Object, mockConnectionService.Object);
 
         // Act
         var state = await roomServiceWithConnection.GetRoomStateAsync(roomId);

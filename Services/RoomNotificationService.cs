@@ -107,7 +107,7 @@ public class RoomNotificationService : IRoomNotificationService
         await Task.WhenAll(tasks);
     }
     
-    public async Task NotifyAnimationStateChangedAsync(Guid roomId, AnimationState animationState)
+    public Task NotifyAnimationStateChangedAsync(Guid roomId, AnimationState animationState)
     {
         List<Func<AnimationState, Task>> callbacks;
         
@@ -115,28 +115,30 @@ public class RoomNotificationService : IRoomNotificationService
         {
             if (!_animationSubscribers.TryGetValue(roomId, out var subscriberList) || subscriberList.Count == 0)
             {
-                return;
+                return Task.CompletedTask;
             }
             
             // Create copy to avoid modification during iteration
             callbacks = new List<Func<AnimationState, Task>>(subscriberList);
         }
 
-        // Invoke all callbacks in parallel
-        var tasks = callbacks.Select(callback => 
+        // Fire-and-forget: start all callbacks in parallel without waiting
+        foreach (var callback in callbacks)
         {
-            try
+            _ = Task.Run(async () =>
             {
-                return callback(animationState);
-            }
-            catch (Exception ex)
-            {
-                // Log error but don't fail entire notification
-                Console.WriteLine($"[RoomNotificationService] Error notifying animation subscriber: {ex.Message}");
-                return Task.CompletedTask;
-            }
-        });
-
-        await Task.WhenAll(tasks);
+                try
+                {
+                    await callback(animationState);
+                }
+                catch (Exception ex)
+                {
+                    // Log error but don't crash
+                    Console.WriteLine($"[RoomNotificationService] Error notifying animation subscriber: {ex.Message}");
+                }
+            });
+        }
+        
+        return Task.CompletedTask;
     }
 }

@@ -18,6 +18,8 @@ let currentAnimationState = null;
 let movieCount = 0;
 let visibleCardCount = 0;
 let moviesCache = []; // Cache movie data to avoid repeated Blazor calls
+let pendingState = null; // Latest state waiting to be rendered
+let isRendering = false; // Prevent concurrent renders
 
 /**
  * Initialize roulette with movie list and initial animation state.
@@ -60,10 +62,24 @@ window.initializeRoulette = function(movies, initialState) {
 /**
  * Receive animation state update from server (~30 FPS).
  * This is the main entry point for synchronized rendering.
+ * Uses requestAnimationFrame to drop intermediate states and render at browser refresh rate.
  */
 window.updateAnimationState = function(newState) {
-    currentAnimationState = newState;
-    renderRoulette();
+    // Always keep the latest state
+    pendingState = newState;
+    
+    // If already rendering, skip this update (will use latest state next frame)
+    if (isRendering) return;
+    
+    isRendering = true;
+    requestAnimationFrame(() => {
+        if (pendingState) {
+            currentAnimationState = pendingState;
+            pendingState = null;
+            renderRoulette();
+        }
+        isRendering = false;
+    });
 };
 
 /**

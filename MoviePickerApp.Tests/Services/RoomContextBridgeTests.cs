@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Moq;
 using Xunit;
 using MoviePickerApp.Data;
 using MoviePickerApp.Models;
@@ -25,7 +26,8 @@ public class RoomContextBridgeTests
         var logger = new LoggerFactory().CreateLogger<RoomService>();
         var connectionService = new RoomConnectionService();
         var notificationService = new RoomNotificationService();
-        var roomService = new RoomService(context, logger, connectionService, notificationService);
+        var mockServiceProvider = new Mock<IServiceProvider>();
+        var roomService = new RoomService(context, logger, mockServiceProvider.Object, connectionService, notificationService);
         
         // Create a service provider that can resolve IRoomService
         var services = new ServiceCollection();
@@ -190,3 +192,4 @@ public class RoomContextBridgeTests
         Assert.Equal("FinalName", finalState.Participants[0].DisplayName);
     }
 }
+

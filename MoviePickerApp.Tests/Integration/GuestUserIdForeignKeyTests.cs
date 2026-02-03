@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Moq;
 using Xunit;
 using MoviePickerApp.Data;
 using MoviePickerApp.Services;
@@ -46,7 +47,8 @@ namespace MoviePickerApp.Tests.Integration
             var logger = new LoggerFactory().CreateLogger<RoomService>();
             var connectionService = new RoomConnectionService();
             var notificationService = new RoomNotificationService();
-            var service = new RoomService(context, logger, connectionService, notificationService);
+            var mockServiceProvider = new Mock<IServiceProvider>();
+            var service = new RoomService(context, logger, mockServiceProvider.Object, connectionService, notificationService);
 
             return (context, service);
         }
@@ -170,3 +172,4 @@ namespace MoviePickerApp.Tests.Integration
         }
     }
 }
+

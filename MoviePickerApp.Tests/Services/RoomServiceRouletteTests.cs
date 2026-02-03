@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Moq;
 using Xunit;
 using MoviePickerApp.Data;
 using MoviePickerApp.Models;
@@ -31,7 +32,8 @@ public class RoomServiceRouletteTests
         var logger = new LoggerFactory().CreateLogger<RoomService>();
         _connectionService = new RoomConnectionService();
         _notificationService = new RoomNotificationService();
-        _roomService = new RoomService(_context, logger, _connectionService, _notificationService);
+        var mockServiceProvider = new Mock<IServiceProvider>();
+        _roomService = new RoomService(_context, logger, mockServiceProvider.Object, _connectionService, _notificationService);
     }
 
     private async Task<Guid> CreateListWithMoviesAsync(int movieCount = 5)

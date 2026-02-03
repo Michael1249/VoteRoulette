@@ -34,6 +34,8 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
         public DateTime LastUpdate { get; set; } = DateTime.UtcNow;
         public DateTime? BlurStartTime { get; set; } // When blur phase started
         public bool HasRandomJumped { get; set; } // Did random jump yet
+        public Guid? SelectedMovieId { get; set; } // Movie selected for current spin
+        public Func<int, Task>? OnSpinCompleteCallback { get; set; } // Callback when spin completes (passes landed position)
     }
     
     public RouletteAnimationService(
@@ -53,33 +55,36 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
     {
         var anim = _animations.GetOrAdd(roomId, _ => new RoomAnimation());
         
-        if (anim.Timer != null)
-        {
-            _logger.LogDebug("Animation already running for room {RoomId}", roomId);
-            return;
-        }
-        
-        anim.State = new AnimationState
-        {
-            Type = AnimationType.Idle,
-            Speed = 0.0, // Start from zero, will accelerate smoothly
-            Position = initialPosition,
-            UpdatedAt = DateTime.UtcNow
-        };
-        anim.LastUpdate = DateTime.UtcNow;
+        // ALWAYS force state to Idle - no conditions, just comply
+        // But keep current speed/position for smooth transition
+        anim.State.Type = AnimationType.Idle;
+        anim.State.TargetPosition = null;
+        anim.State.UpdatedAt = DateTime.UtcNow;
         anim.BlurStartTime = null;
         anim.HasRandomJumped = false;
         
-        // Create timer that updates position and broadcasts
-        anim.Timer = new System.Threading.Timer(
-            callback: _ => UpdateAndBroadcast(roomId),
-            state: null,
-            dueTime: 0,
-            period: UpdateIntervalMs
-        );
+        // Only set position if this is initial setup (timer doesn't exist)
+        if (anim.Timer == null)
+        {
+            anim.State.Position = initialPosition;
+            anim.State.Speed = 0.0;
+            anim.LastUpdate = DateTime.UtcNow;
+        }
         
-        _logger.LogInformation("Started idle animation for room {RoomId} at position {Position}", 
-            roomId, initialPosition);
+        _logger.LogInformation("Forced to Idle state for room {RoomId} at position {Position:F2} with speed {Speed:F2}", 
+            roomId, anim.State.Position, anim.State.Speed);
+        
+        // Create timer only if it doesn't exist yet
+        if (anim.Timer == null)
+        {
+            anim.Timer = new System.Threading.Timer(
+                callback: _ => UpdateAndBroadcast(roomId),
+                state: null,
+                dueTime: 0,
+                period: UpdateIntervalMs
+            );
+            _logger.LogInformation("Started animation timer for room {RoomId}", roomId);
+        }
     }
     
     public void StopAnimation(Guid roomId)
@@ -91,7 +96,7 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
         }
     }
     
-    public void StartSpinAnimation(Guid roomId, double targetPosition, int durationMs)
+    public void StartSpinAnimation(Guid roomId, double targetPosition, int durationMs, Guid? selectedMovieId = null, Func<int, Task>? onComplete = null)
     {
         if (!_animations.TryGetValue(roomId, out var anim))
         {
@@ -99,15 +104,19 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
             return;
         }
         
-        // Start acceleration phase
+        // ALWAYS force state to SpinAccelerating - no conditions, just comply
+        // Keep current speed/position for smooth transition
         anim.State.Type = AnimationType.SpinAccelerating;
         anim.State.TargetPosition = targetPosition;
+        anim.State.UpdatedAt = DateTime.UtcNow;
         anim.BlurStartTime = null;
         anim.HasRandomJumped = false;
+        anim.SelectedMovieId = selectedMovieId;
+        anim.OnSpinCompleteCallback = onComplete;
         
         _logger.LogInformation(
-            "Started spin animation for room {RoomId}: current pos {CurrentPos:F2}, target {TargetPos:F2}",
-            roomId, anim.State.Position, targetPosition);
+            "Forced to SpinAccelerating for room {RoomId}: current pos {CurrentPos:F2} speed {Speed:F2}, target {TargetPos:F2}, movie {MovieId}",
+            roomId, anim.State.Position, anim.State.Speed, targetPosition, selectedMovieId);
     }
     
     /// <summary>
@@ -129,7 +138,8 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
         switch (anim.State.Type)
         {
             case AnimationType.Idle:
-                // Gradually normalize speed to IdleSpeed using acceleration
+                // Normalize speed to IdleSpeed - faster deceleration for high speeds
+                // This makes canceling during fast spin feel responsive
                 if (anim.State.Speed < IdleSpeed)
                 {
                     anim.State.Speed = Math.Min(
@@ -138,8 +148,11 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
                 }
                 else if (anim.State.Speed > IdleSpeed)
                 {
+                    // Deceleration proportional to speed difference (high speeds slow faster)
+                    var speedDiff = anim.State.Speed - IdleSpeed;
+                    var deceleration = IdleAcceleration + (speedDiff * 2.0); // Extra decel for high speeds
                     anim.State.Speed = Math.Max(
-                        anim.State.Speed - IdleAcceleration * dt,
+                        anim.State.Speed - deceleration * dt,
                         IdleSpeed);
                 }
                 
@@ -256,6 +269,30 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
                     _logger.LogInformation(
                         "[CENTER->PAUSE] Room {RoomId} SNAPPED to position {Pos:F0} - pausing for {Pause:F1}s",
                         roomId, targetCenter, PauseDuration);
+                    
+                    // Trigger completion callback with the ACTUAL landed position (not the original target)
+                    if (anim.SelectedMovieId.HasValue && anim.OnSpinCompleteCallback != null)
+                    {
+                        // Calculate which movie index we actually landed on (wrap around movie count)
+                        var landedPosition = (int)targetCenter;
+                        var callback = anim.OnSpinCompleteCallback; // Capture callback before clearing
+                        
+                        // Clear callback immediately so it only fires once
+                        anim.OnSpinCompleteCallback = null;
+                        
+                        _ = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                await callback(landedPosition);
+                                _logger.LogInformation("[SPIN-COMPLETE] Room {RoomId} revealed position {Position}", roomId, landedPosition);
+                            }
+                            catch (Exception ex)
+                            {
+                                _logger.LogError(ex, "Error in spin complete callback for room {RoomId}", roomId);
+                            }
+                        });
+                    }
                 }
                 else
                 {
@@ -312,15 +349,18 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
         
         anim.State.UpdatedAt = now;
         
-        // Broadcast to all clients
-        try
+        // Fire-and-forget broadcast - don't block timer waiting for UI rendering
+        _ = Task.Run(async () =>
         {
-            _notificationService.NotifyAnimationStateChangedAsync(roomId, anim.State).Wait();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error broadcasting animation state for room {RoomId}", roomId);
-        }
+            try
+            {
+                await _notificationService.NotifyAnimationStateChangedAsync(roomId, anim.State);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error broadcasting animation state for room {RoomId}", roomId);
+            }
+        });
     }
     
     public void Dispose()
