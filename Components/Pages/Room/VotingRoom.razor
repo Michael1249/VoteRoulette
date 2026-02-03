@@ -18,104 +18,6 @@
 
 <PageTitle>Voting Room</PageTitle>
 
-<!-- DEBUG TOGGLE - Easter egg bug emoji -->
-<div @onclick="@(() => _showDebugView = !_showDebugView)" 
-     style="position: fixed; left: 20px; top: 20px; font-size: 24px; cursor: pointer; opacity: 0.3; transition: opacity 0.2s; z-index: 10000; user-select: none;"
-     @onmouseover="@((MouseEventArgs e) => { })"
-     title="Toggle Debug View">
-    🐛
-</div>
-
-<!-- DEBUG PANEL - Togglable -->
-<div style="position: fixed; left: 60px; top: 20px; background: rgba(0, 0, 0, 0.95); color: #00ff00; padding: 15px; border-radius: 8px; width: auto; min-width: 300px; max-width: 450px; max-height: calc(100vh - 40px); overflow-y: auto; z-index: 9999; box-shadow: 0 4px 20px rgba(0,0,0,0.8); font-family: 'Courier New', monospace; font-size: 12px; line-height: 1.5; border: 1px solid #00ff00; display: @(_showDebugView ? "block" : "none");">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid #00ff00; padding-bottom: 8px;">
-        <strong style="font-size: 14px;">🐛 DEBUG</strong>
-        <button @onclick="RefreshRoomState" style="background: #00ff00; color: black; border: none; padding: 4px 8px; border-radius: 3px; cursor: pointer; font-size: 11px; font-weight: bold;">↻</button>
-    </div>
-
-    @if (!string.IsNullOrEmpty(errorMessage))
-    {
-        <div style="background: rgba(220, 38, 38, 0.3); border: 1px solid #ff0000; color: #ff6666; padding: 8px; border-radius: 4px; margin-bottom: 12px; font-size: 11px;">
-            <strong>❌ ERROR:</strong><br/>
-            @errorMessage
-        </div>
-    }
-
-    @if (roomState == null && string.IsNullOrEmpty(errorMessage))
-    {
-        <div style="color: #ffaa00;">⏳ Connecting...</div>
-    }
-    else if (roomState != null)
-    {
-        <div style="color: #00ff00; margin-bottom: 12px;">
-            <div style="margin-bottom: 6px;"><strong>Room:</strong> @roomState.ListName</div>
-            <div style="color: #888; font-size: 11px;">
-                <div>ID: @roomState.RoomId.ToString()[..8]...</div>
-                <div>Total Participants: @roomState.Participants.Count | Online: @roomState.Participants.Count(p => p.IsConnected)</div>
-                <div>My ID: @participantId.ToString()[..8]...</div>
-            </div>
-        </div>
-
-        @if (animationState != null)
-        {
-            <div style="border-top: 1px solid #333; padding-top: 10px; margin-bottom: 12px;">
-                <strong style="color: #ffd700; display: block; margin-bottom: 8px;">⚡ ANIMATION STATE:</strong>
-                <div style="color: #00ff00; font-size: 11px;">
-                    <div>Position: <span style="color: #ffaa00;">@animationState.Position.ToString("F4")</span></div>
-                    <div>Type: <span style="color: @(animationState.Type == AnimationType.Idle ? "#00ff00" : animationState.Type == AnimationType.Paused ? "#ff0000" : "#ff00ff")">@animationState.Type</span></div>
-                    <div>Speed: <span style="color: #00ffff;">@animationState.Speed.ToString("F2")</span> cards/sec</div>
-                    @if (animationState.TargetPosition.HasValue)
-                    {
-                        <div>Target: <span style="color: #ff00ff;">@animationState.TargetPosition.Value.ToString("F4")</span></div>
-                    }
-                    <div style="color: #666; margin-top: 4px;">Updated: @((DateTime.UtcNow - animationState.UpdatedAt).TotalMilliseconds.ToString("F0"))ms ago</div>
-                </div>
-            </div>
-        }
-
-        <div style="border-top: 1px solid #333; padding-top: 10px;">
-            <strong style="color: #00ff00; display: block; margin-bottom: 8px;">PARTICIPANTS (@roomState.Participants.Count):</strong>
-            @if (roomState.Participants.Any())
-            {
-                @foreach (var p in roomState.Participants.OrderBy(p => p.JoinedAt))
-                {
-                    var isMe = p.ParticipantId == participantId;
-                    var statusColor = p.IsConnected ? "#00ff00" : "#666";
-                    var nameColor = p.IsMaster ? "#ffaa00" : (isMe ? "#00ffff" : "#00ff00");
-                    <div style="margin-bottom: 8px; padding: 8px; background: rgba(0, 255, 0, 0.03); border-left: 2px solid @statusColor; border-radius: 3px;">
-                        <div style="color: @nameColor; font-weight: bold; font-size: 12px; margin-bottom: 3px;">
-                            @(p.IsConnected ? "🟢" : "⚫") @(p.IsMaster ? "👑 " : "")@p.DisplayName@(isMe ? " (YOU)" : "")
-                        </div>
-                        <div style="color: #666; font-size: 11px;">
-                            @if (!p.UserId?.StartsWith("guest_") ?? false)
-                            {
-                                <div>Name: @p.DisplayName</div>
-                                @if (isMe && !string.IsNullOrEmpty(_userEmail))
-                                {
-                                    <div>Email: @_userEmail</div>
-                                }
-                                else if (!isMe)
-                                {
-                                    <div>UserId: @p.UserId</div>
-                                }
-                            }
-                            else
-                            {
-                                <div>Guest</div>
-                            }
-                            <div>Vetos: @p.VetoPointsRemaining/@roomState.DefaultVetoPoints @string.Join("", Enumerable.Range(0, roomState.DefaultVetoPoints).Select(i => i < p.VetoPointsRemaining ? "●" : "○"))</div>
-                        </div>
-                    </div>
-                }
-            }
-            else
-            {
-                <span style="color: #ffaa00;">⚠️ No participants</span>
-            }
-        </div>
-    }
-</div>
-
 <div class="voting-room-container">
     <!-- Room Header -->
     <div class="room-header">
@@ -385,7 +287,6 @@
     private string? _userEmail;
     private bool _hasRendered = false;
     private bool _roomJoined = false;
-    private bool _showDebugView = false;
     private string? _roomCode;
     private ElementReference historyStreamElement;
     private List<RoomActionDto> displayedActions = new();
