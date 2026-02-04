@@ -660,11 +660,17 @@ h1:focus {
     color: white;
 }
 
-.btn-room-link {
+.room-header .header-actions {
     position: absolute;
     right: 0;
     top: 50%;
     transform: translateY(-50%);
+    display: flex;
+    gap: 10px;
+}
+
+.btn-room-link,
+.btn-generate-report {
     padding: 12px 20px;
     background: rgba(255, 255, 255, 0.2);
     color: white;
@@ -676,9 +682,10 @@ h1:focus {
     white-space: nowrap;
 }
 
-.btn-room-link:hover {
+.btn-room-link:hover,
+.btn-generate-report:hover {
     background: rgba(255, 255, 255, 0.3);
-    transform: translateY(-50%) translateY(-2px);
+    transform: translateY(-2px);
 }
 
 .header-left h1 {

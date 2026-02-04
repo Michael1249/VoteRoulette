@@ -67,9 +67,13 @@ builder.Services.AddSingleton<IRouletteAnimationService, RouletteAnimationServic
 builder.Services.AddScoped<IRoomContextBridge, RoomContextBridge>();
 builder.Services.AddScoped<IDisplayNameService, DisplayNameService>();
 builder.Services.AddScoped<IGuestIdentityService, GuestIdentityService>();
+builder.Services.AddScoped<IReportService, ReportService>();
 
 // Add SignalR for real-time voting room synchronization
 builder.Services.AddSignalR();
+
+// Add controller services for API endpoints
+builder.Services.AddControllers();
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
@@ -117,6 +121,9 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
+
+// Map API controllers
+app.MapControllers();
 
 // Map SignalR hub endpoint
 app.MapHub<VotingRoomHub>("/votingRoomHub");

@@ -14,6 +14,7 @@
 @inject IGuestIdentityService GuestIdentityService
 @inject IRoomContextBridge RoomContextBridge
 @inject NavigationManager Nav
+@inject IJSRuntime JSRuntime
 @implements IAsyncDisposable
 
 <PageTitle>Voting Room</PageTitle>
@@ -26,9 +27,14 @@
             <div class="header-content">
                 <h1>🎬 @(roomState?.ListName ?? "Movie Night Room")</h1>
             </div>
-            <button class="btn-room-link" @onclick="CopyRoomLink">
-                🔗 Room Link
-            </button>
+            <div class="header-actions">
+                <button class="btn-room-link" @onclick="CopyRoomLink">
+                    🔗 Room Link
+                </button>
+                <button class="btn-generate-report" @onclick="GenerateReport">
+                    📊 Generate Report
+                </button>
+            </div>
         </div>
     </div>
 
@@ -833,6 +839,20 @@
         catch (Exception ex)
         {
             Console.WriteLine($"[VotingRoom] Error copying to clipboard: {ex.Message}");
+        }
+    }
+    
+    private async Task GenerateReport()
+    {
+        try
+        {
+            var reportUrl = $"/api/reports/room-activity/{roomId}";
+            await JSRuntime.InvokeVoidAsync("open", reportUrl, "_blank");
+            Console.WriteLine($"[VotingRoom] Opening room activity report for room: {roomId}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[VotingRoom] Error generating report: {ex.Message}");
         }
     }
     
