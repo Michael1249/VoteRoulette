@@ -92,14 +92,11 @@ builder.Services.AddHttpContextAccessor();
 
 var app = builder.Build();
 
-// Auto-apply migrations in development (creates database if it doesn't exist)
-if (app.Environment.IsDevelopment())
+// Auto-apply migrations (creates database if it doesn't exist)
+using (var scope = app.Services.CreateScope())
 {
-    using (var scope = app.Services.CreateScope())
-    {
-        var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        dbContext.Database.Migrate();
-    }
+    var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    dbContext.Database.Migrate();
 }
 
 // Configure the HTTP request pipeline.

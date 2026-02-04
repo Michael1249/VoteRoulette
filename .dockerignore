@@ -1,0 +1,34 @@
+# Ignore common files
+**/bin/
+**/obj/
+**/out/
+**/.vs/
+.vs/
+**/.vscode/
+*.user
+*.suo
+*.cache
+.DS_Store
+
+# Git files
+.git/
+.gitignore
+.gitattributes
+
+# Ignore test results
+**/TestResults/
+**/*.trx
+
+# Ignore database files
+**/*.db
+**/*.db-shm
+**/*.db-wal
+
+# Ignore secrets
+**/appsettings.Development.json
+**/.env
+
+# Ignore screenshots and docs
+screenshots/
+*.md
+!README.md

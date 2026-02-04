@@ -5,7 +5,7 @@
 namespace MoviePickerApp.Migrations
 {
     /// <inheritdoc />
-    public partial class AddExtendedMovieFields : Migration
+    public partial class AddMovieExtendedFields : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
