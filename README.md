@@ -66,7 +66,7 @@ Repository contains 50+ commits spanning January 17, 2026 - February 3, 2026.
 - File: [Components/Pages/Movies/Browse.razor](./Components/Pages/Movies/Browse.razor)
 - Search method: `TmdbService.SearchMoviesAsync()`
 - Results display: Grid with poster, title, year, rating, genres
-- Multiple rows: Paginated with 20 movies per page
+- Multiple rows: Paginated with 10-20 movies per page
 
 ![alt text](./screenshots/image-2.png)
 
