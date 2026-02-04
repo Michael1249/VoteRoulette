@@ -178,8 +178,8 @@ Repository contains 50+ commits spanning January 17, 2026 - February 3, 2026.
 **Files:**
 - [Components/Layout/MainLayout.razor](./Components/Layout/MainLayout.razor)
 - [Components/Pages/Home.razor](./Components/Pages/Home.razor)
-- [Components/Pages/VotingRoom.razor](./Components/Pages/VotingRoom.razor)
-- [wwwroot/css/site.css](./wwwroot/css/site.css)
+- [Components/Pages/Room/VotingRoom.razor](./Components/Pages/Room/VotingRoom.razor)
+- [wwwroot/app.css](./wwwroot/app.css)
 
 ![alt text](./screenshots/image-5.png)
 ![alt text](./screenshots/image-9.png)
