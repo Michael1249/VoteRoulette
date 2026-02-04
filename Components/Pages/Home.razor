@@ -8,25 +8,10 @@
         <p class="app-tagline">Group Movie Selection Made Easy</p>
     </div>
     
-    <div class="action-card primary-card">
-        <h2>Enter Room Code</h2>
-        <div class="room-code-input">
-            <input type="text" 
-                   maxlength="4" 
-                   placeholder="ABCD" 
-                   class="room-code-field"
-                   @bind="roomCode"
-                   @oninput="OnRoomCodeInput" />
-        </div>
-        <button class="btn-primary-action" @onclick="JoinRoom" disabled="@(!IsRoomCodeValid)">
-            Join Room
-        </button>
-    </div>
-    
     <div class="secondary-actions">
         <a href="/room/create" class="action-card secondary-card">
-            <span class="card-icon">✨</span>
-            <span class="card-label">Create Room</span>
+            <span class="card-icon">💎</span>
+            <span class="card-label">Collections</span>
         </a>
         
         <a href="/movies/browse" class="action-card secondary-card">
@@ -35,24 +20,3 @@
         </a>
     </div>
 </div>
-
-@code {
-    private string roomCode = "";
-    private bool IsRoomCodeValid => roomCode.Length == 4;
-    
-    private void OnRoomCodeInput(ChangeEventArgs e)
-    {
-        var input = e.Value?.ToString()?.ToUpper() ?? "";
-        // Only allow letters and numbers
-        roomCode = new string(input.Where(c => char.IsLetterOrDigit(c)).Take(4).ToArray());
-    }
-    
-    private void JoinRoom()
-    {
-        if (IsRoomCodeValid)
-        {
-            // TODO: Navigate to voting room
-            // NavigationManager.NavigateTo($"/room/{roomCode}");
-        }
-    }
-}
