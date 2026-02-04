@@ -1,0 +1,42 @@
+apiVersion: '2021-09-01'
+location: eastus
+name: moviepicker-app
+properties:
+  containers:
+  - name: moviepicker-app
+    properties:
+      image: moviepickerappcr.azurecr.io/moviepicker:latest
+      resources:
+        requests:
+          cpu: 1.0
+          memoryInGB: 1.5
+      ports:
+      - port: 8080
+        protocol: TCP
+      environmentVariables:
+      - name: 'TmdbApiKey'
+        value: 'YOUR_TMDB_API_KEY'
+      - name: 'ConnectionStrings__DefaultConnection'
+        value: 'Data Source=/app/data/MoviePickerApp.db;Cache=Shared'
+      volumeMounts:
+      - name: datavolume
+        mountPath: /app/data
+  osType: Linux
+  ipAddress:
+    type: Public
+    dnsNameLabel: moviepicker-wgu
+    ports:
+    - protocol: TCP
+      port: 8080
+  imageRegistryCredentials:
+  - server: moviepickerappcr.azurecr.io
+    username: moviepickerappcr
+    password: YOUR_ACR_PASSWORD
+  volumes:
+  - name: datavolume
+    azureFile:
+      shareName: moviepickerdata
+      storageAccountName: moviepickerstorage
+      storageAccountKey: YOUR_STORAGE_ACCOUNT_KEY
+tags: null
+type: Microsoft.ContainerInstance/containerGroups

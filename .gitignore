@@ -15,6 +15,7 @@ coverage.cobertura.xml
 
 # Secrets and API keys
 appsettings.Development.json
+aci-deploy.yaml
 
 # User-specific files
 *.rsuser
