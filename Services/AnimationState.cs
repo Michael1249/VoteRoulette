@@ -25,12 +25,6 @@ public class AnimationState
     public double Speed { get; set; } = 0.3;
     
     /// <summary>
-    /// Target position for spin animation (ignored during idle).
-    /// When Type=Spinning, animation decelerates toward this position.
-    /// </summary>
-    public double? TargetPosition { get; set; }
-    
-    /// <summary>
     /// UTC timestamp when this state was generated.
     /// Used for client-side interpolation if updates are delayed.
     /// </summary>

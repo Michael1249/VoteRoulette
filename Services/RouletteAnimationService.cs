@@ -62,7 +62,6 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
         // ALWAYS force state to Idle - no conditions, just comply
         // But keep current speed/position for smooth transition
         anim.State.Type = AnimationType.Idle;
-        anim.State.TargetPosition = null;
         anim.State.UpdatedAt = DateTime.UtcNow;
         anim.BlurStartTime = null;
         anim.HasRandomJumped = false;
@@ -100,7 +99,7 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
         }
     }
     
-    public void StartSpinAnimation(Guid roomId, double targetPosition, int durationMs, Guid? selectedMovieId = null, Func<int, Task>? onComplete = null)
+    public void StartSpinAnimation(Guid roomId, int durationMs, Guid? selectedMovieId = null, Func<int, Task>? onComplete = null)
     {
         if (!_animations.TryGetValue(roomId, out var anim))
         {
@@ -111,7 +110,6 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
         // ALWAYS force state to SpinAccelerating - no conditions, just comply
         // Keep current speed/position for smooth transition
         anim.State.Type = AnimationType.SpinAccelerating;
-        anim.State.TargetPosition = targetPosition;
         anim.State.UpdatedAt = DateTime.UtcNow;
         anim.BlurStartTime = null;
         anim.HasRandomJumped = false;
@@ -119,8 +117,8 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
         anim.OnSpinCompleteCallback = onComplete;
         
         _logger.LogInformation(
-            "Forced to SpinAccelerating for room {RoomId}: current pos {CurrentPos:F2} speed {Speed:F2}, target {TargetPos:F2}, movie {MovieId}",
-            roomId, anim.State.Position, anim.State.Speed, targetPosition, selectedMovieId);
+            "Forced to SpinAccelerating for room {RoomId}: current pos {CurrentPos:F2} speed {Speed:F2}, movie {MovieId}",
+            roomId, anim.State.Position, anim.State.Speed, selectedMovieId);
     }
     
     /// <summary>
@@ -343,7 +341,6 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
                     // Return to idle (will gradually accelerate to idle speed)
                     anim.State.Type = AnimationType.Idle;
                     anim.State.Speed = 0; // Start from zero for smooth acceleration
-                    anim.State.TargetPosition = null;
                     anim.BlurStartTime = null;
                     anim.HasRandomJumped = false; // Reset for next spin
                     
@@ -394,7 +391,6 @@ public class RouletteAnimationService : IRouletteAnimationService, IDisposable
         {
             anim.State.Type = AnimationType.Idle;
             anim.State.Speed = 0.3;
-            anim.State.TargetPosition = null;
             anim.BlurStartTime = null;
             anim.HasRandomJumped = false;
             _logger.LogInformation("Forced to Idle state for countdown in room {RoomId}", roomId);

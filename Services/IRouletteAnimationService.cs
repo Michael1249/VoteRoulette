@@ -29,11 +29,10 @@ public interface IRouletteAnimationService
     /// Enters smooth state machine: Accelerate → Blur → Decelerate → Center → Pause → Idle.
     /// </summary>
     /// <param name="roomId">Room to animate</param>
-    /// <param name="targetPosition">Target position (used for final centering)</param>
     /// <param name="durationMs">Not used - animation timing controlled by state machine</param>
     /// <param name="selectedMovieId">Movie that was selected (revealed when animation completes)</param>
     /// <param name="onComplete">Callback triggered when animation reaches SpinPaused (movie revealed)</param>
-    void StartSpinAnimation(Guid roomId, double targetPosition, int durationMs, Guid? selectedMovieId = null, Func<int, Task>? onComplete = null);
+    void StartSpinAnimation(Guid roomId, int durationMs, Guid? selectedMovieId = null, Func<int, Task>? onComplete = null);
     
     /// <summary>
     /// Start countdown sequence for a room (called by master when starting countdown).

@@ -516,39 +516,16 @@ public class RoomService : IRoomService
             veto.IsActive = false;
         }
         
-        // Clear previous candidate when starting new spin (but don't broadcast yet)
-        // Candidate will be set by animation completion callback
-        await SetCurrentCandidateAsync(roomId, null, isWinner: false);
-
         // Select random movie
         var random = new Random();
         var selectedMovieId = movieIds[random.Next(movieIds.Count)];
 
-        // Calculate target position for animation (movie index in ordered list)
+        // Calculate movie index for logging purposes
         var orderedMovies = room.List.MovieListItems
             .OrderBy(m => m.AddedAt)
             .Select(m => m.MovieId)
             .ToList();
         var targetIndex = orderedMovies.IndexOf(selectedMovieId);
-        
-        // Get current animation position to ensure forward spin
-        var currentState = _animationService?.GetAnimationState(roomId);
-        var currentPos = currentState?.Position ?? 0.0;
-        var movieCount = orderedMovies.Count;
-        
-        // Calculate target with wrapping - always spin forward
-        double targetPosition = targetIndex;
-        var normalizedCurrent = currentPos % movieCount;
-        
-        // If target is behind current position, add full cycle to spin forward
-        if (targetIndex <= normalizedCurrent)
-        {
-            targetPosition = currentPos - normalizedCurrent + targetIndex + movieCount;
-        }
-        else
-        {
-            targetPosition = currentPos - normalizedCurrent + targetIndex;
-        }
         
         // Start spin animation (3.8 seconds to target)
         // Capture services and provider in local variables to avoid closure issues
@@ -561,8 +538,7 @@ public class RoomService : IRoomService
             notificationSvc == null, logger == null, serviceProvider == null);
         
         _animationService?.StartSpinAnimation(
-            roomId, 
-            targetPosition, 
+            roomId,
             durationMs: 3800,
             selectedMovieId: selectedMovieId,
             onComplete: async (landedPosition) =>
@@ -631,13 +607,10 @@ public class RoomService : IRoomService
             });
         
         _logger.LogInformation(
-            "Starting spin animation for room {RoomId}: {CurrentPos:F2} → {TargetPos:F2} (movie index {MovieIndex})",
-            roomId, currentPos, targetPosition, targetIndex);
+            "Starting spin animation for room {RoomId} for movie index {MovieIndex}",
+            roomId, targetIndex);
 
-        // Don't log WheelSpun action yet - wait for animation to complete and log in callback with final result
-        await _context.SaveChangesAsync();
-
-        // Return current state (without candidate)
+        // Return current state (with newly selected candidate available immediately)
         return await GetRoomStateAsync(roomId);
     }
 

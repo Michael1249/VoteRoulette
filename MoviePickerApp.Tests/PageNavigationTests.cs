@@ -27,7 +27,7 @@ public class PageNavigationTests : IClassFixture<CustomWebApplicationFactory>
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var content = await response.Content.ReadAsStringAsync();
         content.Should().Contain("VoteRoulette");
-        content.Should().Contain("Enter Room Code");
+        content.Should().Contain("Collections"); // Updated: room code input removed
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public class PageNavigationTests : IClassFixture<CustomWebApplicationFactory>
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var content = await response.Content.ReadAsStringAsync();
-        content.Should().Contain("Create Voting Room");
+        content.Should().Contain("Movie Collections"); // Updated: title changed
         content.Should().Contain("Choose a collection to start voting");
     }
 
@@ -82,29 +82,28 @@ public class PageNavigationTests : IClassFixture<CustomWebApplicationFactory>
     }
 
     [Fact]
-    public async Task HomePage_RoomCodeInput_Should_Have_Correct_Attributes()
+    public async Task HomePage_Should_Have_Collections_And_BrowseMovies_Links()
     {
         // Act
         var response = await _client.GetAsync("/");
         var content = await response.Content.ReadAsStringAsync();
 
-        // Assert
-        content.Should().Contain("maxlength=\"4\"");
-        content.Should().Contain("placeholder=\"ABCD\"");
-        content.Should().Contain("room-code-field");
+        // Assert - room code input removed, now has Collections and Browse Movies cards
+        content.Should().Contain("/room/create");
+        content.Should().Contain("/movies/browse");
+        content.Should().Contain("Collections");
+        content.Should().Contain("Browse Movies");
     }
 
     [Fact]
-    public async Task HomePage_Should_Have_CreateRoom_And_BrowseMovies_Links()
+    public async Task HomePage_Should_Have_VoteRoulette_Branding()
     {
         // Act
         var response = await _client.GetAsync("/");
         var content = await response.Content.ReadAsStringAsync();
 
         // Assert
-        content.Should().Contain("/room/create");
-        content.Should().Contain("/movies/browse");
-        content.Should().Contain("Create Room");
-        content.Should().Contain("Browse Movies");
+        content.Should().Contain("VoteRoulette");
+        content.Should().Contain("Group Movie Selection Made Easy");
     }
 }
