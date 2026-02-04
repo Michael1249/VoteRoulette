@@ -16,6 +16,5 @@
     protected override async Task OnInitializedAsync()
     {
         await SignInManager.SignOutAsync();
-        NavigationManager.NavigateTo("/", forceLoad: true);
     }
 }
