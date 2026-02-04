@@ -1,0 +1,16 @@
+# Simple test pipeline to verify GitLab CI/CD permissions
+
+stages:
+  - test
+
+test-permissions:
+  stage: test
+  image: mcr.microsoft.com/dotnet/sdk:9.0
+  script:
+    - echo "Testing GitLab CI/CD pipeline permissions"
+    - dotnet --version
+    - echo "Current directory:" && pwd
+    - echo "Project files:" && ls -la
+    - echo "Pipeline test successful!"
+  only:
+    - Working
