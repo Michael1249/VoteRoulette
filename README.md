@@ -215,18 +215,6 @@ This is a Blazor Server application with server-side rendering. Static HTML code
 
 ---
 
-### Requirement C3: Link to GitLab repository indicating version included in submission
-
-**Repository URL:** https://gitlab.com/wgu-gitlab-environment/student-repos/mgavry1/d424-software-engineering-capstone/-/tree/Working
-
-**Commit SHA:** a77b6eb
-
-**Branch:** Working
-
-**Date:** February 3, 2026
-
----
-
 ### Requirement C4: User guide for setting up and running the application for maintenance purposes
 
 **Requirements:**
