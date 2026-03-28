@@ -38,6 +38,8 @@ Images are built and stored in Azure Container Registry (moviepickerappcr.azurec
 az acr build --registry moviepickerappcr --image moviepickerapp:latest --file Dockerfile .
 ```
 
+<div style="page-break-before: always;"></div>
+
 **Deployment Configuration:**
 
 The container is deployed to ACI via YAML configuration (aci-deploy.yaml):
@@ -74,6 +76,8 @@ az container create --resource-group D424_Capstone --file aci-deploy.yaml
 - Status: Running with persistent database storage
 
 ---
+
+<div style="page-break-before: always;"></div>
 
 ## B. Project Export
 
